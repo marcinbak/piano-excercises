@@ -53,6 +53,7 @@ final class MeasureTimelineInput {
     this.keySignature,
     this.timeSignature,
     this.tempoMark,
+    this.endsWithDoubleBarline = false,
     List<NoteTimelineInput> notes = const <NoteTimelineInput>[],
     List<RestTimelineInput> rests = const <RestTimelineInput>[],
   }) : notes = List<NoteTimelineInput>.unmodifiable(notes),
@@ -62,6 +63,7 @@ final class MeasureTimelineInput {
   final KeySignature? keySignature;
   final TimeSignature? timeSignature;
   final TempoMark? tempoMark;
+  final bool endsWithDoubleBarline;
   final List<NoteTimelineInput> notes;
   final List<RestTimelineInput> rests;
 }

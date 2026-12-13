@@ -23,6 +23,7 @@ final class ParsedPartMeasure {
     this.scaleMode,
     this.timeSignature,
     this.tempoMark,
+    this.endsWithDoubleBarline = false,
   });
 
   final int measureNumber;
@@ -32,6 +33,7 @@ final class ParsedPartMeasure {
   final ScaleMode? scaleMode;
   final TimeSignature? timeSignature;
   final TempoMark? tempoMark;
+  final bool endsWithDoubleBarline;
 }
 
 /// Parses one MusicXML `<measure>` element for [partIndex] using [state].
@@ -59,6 +61,7 @@ ParsedPartMeasure parseMusicXmlPartMeasure(
   ScaleMode? scaleMode;
   TimeSignature? timeSignature;
   TempoMark? tempoMark;
+  var endsWithDoubleBarline = false;
 
   for (final child in measureEl.childElements) {
     switch (child.name.local) {
@@ -77,6 +80,10 @@ ParsedPartMeasure parseMusicXmlPartMeasure(
         _applyCursorShift(child, ctx, forward: true);
       case 'note':
         parseMusicXmlNoteElement(child, ctx);
+      case 'barline':
+        if (_isRightDoubleBarline(child)) {
+          endsWithDoubleBarline = true;
+        }
       default:
         break;
     }
@@ -91,7 +98,17 @@ ParsedPartMeasure parseMusicXmlPartMeasure(
     scaleMode: scaleMode,
     timeSignature: timeSignature,
     tempoMark: tempoMark,
+    endsWithDoubleBarline: endsWithDoubleBarline,
   );
+}
+
+bool _isRightDoubleBarline(XmlElement barlineEl) {
+  final location = barlineEl.getAttribute('location')?.trim().toLowerCase();
+  if (location != null && location.isNotEmpty && location != 'right') {
+    return false;
+  }
+  final style = xmlChildText(barlineEl, 'bar-style')?.toLowerCase();
+  return style == 'light-light' || style == 'light-heavy';
 }
 
 ({

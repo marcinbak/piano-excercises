@@ -538,5 +538,32 @@ void main() {
         );
       }
     });
+
+    test('parses right-side light-light and light-heavy barlines into endsWithDoubleBarline', () {
+      const barlineXml = '''<?xml version="1.0" encoding="UTF-8"?>
+<score-partwise version="4.0">
+  <part-list><score-part id="P1"><part-name>Piano</part-name></score-part></part-list>
+  <part id="P1">
+    <measure number="1">
+      <attributes><divisions>1</divisions><clef><sign>G</sign><line>2</line></clef></attributes>
+      <barline location="left"><bar-style>light-light</bar-style></barline>
+      <note><pitch><step>C</step><octave>4</octave></pitch><duration>4</duration><type>whole</type></note>
+    </measure>
+    <measure number="2">
+      <note><pitch><step>D</step><octave>4</octave></pitch><duration>4</duration><type>whole</type></note>
+      <barline location="right"><bar-style>light-light</bar-style></barline>
+    </measure>
+    <measure number="3">
+      <note><pitch><step>E</step><octave>4</octave></pitch><duration>4</duration><type>whole</type></note>
+      <barline><bar-style>light-heavy</bar-style></barline>
+    </measure>
+  </part>
+</score-partwise>''';
+
+      final parsed = parser.parseBytes(_utf8(barlineXml));
+      expect(parsed.score.measures[0].endsWithDoubleBarline, isFalse);
+      expect(parsed.score.measures[1].endsWithDoubleBarline, isTrue);
+      expect(parsed.score.measures[2].endsWithDoubleBarline, isTrue);
+    });
   });
 }

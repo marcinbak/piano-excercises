@@ -145,6 +145,9 @@ final class MusicXmlScoreParser implements ScoreParser {
         keySignature: primary.keySignature ?? secondary?.keySignature,
         timeSignature: primary.timeSignature ?? secondary?.timeSignature,
         tempoMark: primary.tempoMark ?? secondary?.tempoMark,
+        endsWithDoubleBarline:
+            primary.endsWithDoubleBarline ||
+            (secondary?.endsWithDoubleBarline ?? false),
         notes: <NoteTimelineInput>[
           ...primary.notes,
           if (secondary != null) ...secondary.notes,

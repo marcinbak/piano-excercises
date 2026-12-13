@@ -86,6 +86,7 @@ abstract final class ScoreTimelineReducer {
         keySignature: measureInput.keySignature,
         timeSignature: measureInput.timeSignature,
         tempoMark: measureInput.tempoMark,
+        endsWithDoubleBarline: measureInput.endsWithDoubleBarline,
       ),
       nextSliceIndex,
     );

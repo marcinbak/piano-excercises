@@ -146,6 +146,7 @@ final class ScoreMeasure {
     this.keySignature,
     this.timeSignature,
     this.tempoMark,
+    this.endsWithDoubleBarline = false,
   }) : slices = List<ScoreSlice>.unmodifiable(slices);
 
   final int measureNumber;
@@ -153,6 +154,7 @@ final class ScoreMeasure {
   final KeySignature? keySignature;
   final TimeSignature? timeSignature;
   final TempoMark? tempoMark;
+  final bool endsWithDoubleBarline;
 
   @override
   bool operator ==(Object other) {
@@ -162,7 +164,8 @@ final class ScoreMeasure {
             _listsEqual(other.slices, slices) &&
             other.keySignature == keySignature &&
             other.timeSignature == timeSignature &&
-            other.tempoMark == tempoMark);
+            other.tempoMark == tempoMark &&
+            other.endsWithDoubleBarline == endsWithDoubleBarline);
   }
 
   @override
@@ -172,6 +175,7 @@ final class ScoreMeasure {
     keySignature,
     timeSignature,
     tempoMark,
+    endsWithDoubleBarline,
   );
 }
 

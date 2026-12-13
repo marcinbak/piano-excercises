@@ -5,6 +5,7 @@ import 'package:piano_exercises/features/midi/midi.dart';
 import 'package:piano_exercises/features/piece_practice/domain/hand_mode.dart';
 import 'package:piano_exercises/features/piece_practice/domain/measure_loop_range.dart';
 import 'package:piano_exercises/features/piece_practice/domain/polyphonic_evaluator.dart';
+import 'package:piano_exercises/features/piece_practice/domain/practice_evaluation_event.dart';
 import 'package:piano_exercises/features/piece_practice/domain/score_practice_navigator.dart';
 import 'package:piano_exercises/features/piece_practice/state/piece_score_providers.dart';
 import 'package:piano_exercises/features/piece_practice/state/practice_session_state.dart';
@@ -32,16 +33,25 @@ class PiecePracticeController extends Notifier<PracticeSessionState> {
 
   late MidiChordCoalescer _coalescer;
   late Duration _successHoldDuration;
+  late int Function() _clockMs;
+  late StreamController<PracticeEvaluationEvent> _evaluationController;
   Timer? _correctHoldTimer;
 
   bool get isPaused => _coalescer.isPaused;
 
+  /// Broadcast stream of chord evaluation telemetry events for the current session.
+  Stream<PracticeEvaluationEvent> get evaluationEvents =>
+      _evaluationController.stream;
+
   @override
   PracticeSessionState build() {
     _successHoldDuration = ref.watch(practiceSuccessHoldDurationProvider);
+    _clockMs = ref.watch(practiceClockMsProvider);
+    _evaluationController =
+        StreamController<PracticeEvaluationEvent>.broadcast();
     _coalescer = MidiChordCoalescer(
       chordWindow: ref.watch(practiceChordWindowProvider),
-      clockMs: ref.watch(practiceClockMsProvider),
+      clockMs: _clockMs,
       onFlush: _onChordFlush,
     );
     _coalescer.setPaused(_computeEffectivePaused());
@@ -156,6 +166,7 @@ class PiecePracticeController extends Notifier<PracticeSessionState> {
       _cancelCorrectHoldTimer();
       unawaited(noteSub.cancel());
       _coalescer.dispose();
+      unawaited(_evaluationController.close());
     });
 
     ref.listen<bool>(practicePausedProvider, (_, _) {
@@ -211,6 +222,40 @@ class PiecePracticeController extends Notifier<PracticeSessionState> {
         slice.sliceIndex,
       ),
     );
+    final expectedPitches = <MidiNote>{
+      for (final note in ScorePracticeNavigator.requiredNotesFor(
+        slice,
+        handMode,
+      ))
+        note.midiNote,
+    };
+    final completesScope =
+        eval.status == ChordEvaluationStatus.completeMatch &&
+        ScorePracticeNavigator.nextPlayableOrdinal(
+              arg.score,
+              ordinal,
+              handMode,
+              loopRange: state.loopRange,
+            ) ==
+            null;
+    final event = PracticeEvaluationEvent(
+      sliceOrdinal: ordinal,
+      sliceIndex: slice.sliceIndex,
+      measureIndex: ScorePracticeNavigator.measureIndexOfSliceOrdinal(
+        arg.score,
+        ordinal,
+      ),
+      measureNumber: slice.measureNumber,
+      handMode: handMode,
+      status: eval.status,
+      clef: PolyphonicEvaluator.referenceClefForSlice(slice, handMode),
+      expectedPitches: expectedPitches,
+      playedPitches: flush.combinedNotes,
+      wrongPitches: eval.wrongPitches,
+      missingPitches: eval.missingPitches,
+      completesScope: completesScope,
+      timestampMs: _clockMs(),
+    );
     final holdOnMatch = _successHoldDuration > Duration.zero;
     final outcome = state.applyEvaluation(
       arg.score,
@@ -225,9 +270,12 @@ class PiecePracticeController extends Notifier<PracticeSessionState> {
         _cancelCorrectHoldTimer();
         _correctHoldTimer = Timer(_successHoldDuration, _onCorrectHoldComplete);
       }
-      return;
+    } else {
+      state = outcome.nextState;
     }
-    state = outcome.nextState;
+    if (!_evaluationController.isClosed) {
+      _evaluationController.add(event);
+    }
   }
 
   PracticeSessionState _flushPendingHold(HandMode handMode) {

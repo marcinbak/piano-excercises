@@ -6,13 +6,14 @@ import 'package:piano_exercises/app/app_shell_chrome.dart';
 import 'package:piano_exercises/features/catalog/catalog.dart';
 import 'package:piano_exercises/features/drill/drill.dart';
 import 'package:piano_exercises/features/midi/midi.dart';
+import 'package:piano_exercises/features/piece_learning/piece_learning.dart';
 import 'package:piano_exercises/features/piece_practice/piece_practice.dart';
 import 'package:piano_exercises/features/progression/progression.dart';
 import 'package:piano_exercises/features/score_editor/score_editor.dart';
 
 export 'package:piano_exercises/app/app_shell_chrome.dart' show AppShellTab;
 
-/// Responsive root shell switching between Drills, Library, and Compose with strict MIDI pause gating.
+/// Responsive root shell switching between Drills, Learn, Library, and Compose with strict MIDI pause gating.
 class AppNavigationShell extends ConsumerStatefulWidget {
   const AppNavigationShell({super.key, this.initialTab = AppShellTab.drill});
 
@@ -55,6 +56,11 @@ class _AppNavigationShellState extends ConsumerState<AppNavigationShell> {
     final content = switch (_selectedTab) {
       AppShellTab.drill => DrillsHubScreen(
         onOpenStage: (stageId) => unawaited(_openDrillSession(stageId)),
+        appBarActions: <Widget>[sharedMidiButton],
+      ),
+      AppShellTab.learn => LearnHubScreen(
+        onOpenPieceLearning: (piece) => unawaited(_openGuidedLearning(piece)),
+        onOpenLibrary: () => _selectTab(AppShellTab.catalog.index),
         appBarActions: <Widget>[sharedMidiButton],
       ),
       AppShellTab.catalog => CatalogScreen(
@@ -147,6 +153,24 @@ class _AppNavigationShellState extends ConsumerState<AppNavigationShell> {
             initialVariant: variant,
             onEditVariant: _pushScoreEditorRoute,
           ),
+        ),
+      );
+    } finally {
+      _isRouteOpen = false;
+      _syncTabPauses();
+    }
+  }
+
+  Future<void> _openGuidedLearning(Piece piece) async {
+    if (_modalPauseDepth > 0 || _isRouteOpen || _isDrillSessionOpen) {
+      return;
+    }
+    _isRouteOpen = true;
+    _syncTabPauses();
+    try {
+      await Navigator.of(context).push<void>(
+        MaterialPageRoute<void>(
+          builder: (_) => GuidedPracticeScreen(piece: piece),
         ),
       );
     } finally {

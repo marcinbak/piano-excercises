@@ -1,7 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 /// Top-level navigation destinations in [AppNavigationShell].
-enum AppShellTab { drill, catalog, compose }
+enum AppShellTab { drill, learn, catalog, compose }
 
 /// Descriptor for a top-level shell destination shared across bar and rail layouts.
 final class _AppShellDestinationSpec {
@@ -27,6 +27,13 @@ const List<_AppShellDestinationSpec> _destinations = <_AppShellDestinationSpec>[
     label: 'Drills',
     icon: Icons.music_note_outlined,
     selectedIcon: Icons.music_note,
+  ),
+  _AppShellDestinationSpec(
+    tab: AppShellTab.learn,
+    keyName: 'shell_nav_learn',
+    label: 'Learn',
+    icon: Icons.school_outlined,
+    selectedIcon: Icons.school,
   ),
   _AppShellDestinationSpec(
     tab: AppShellTab.catalog,

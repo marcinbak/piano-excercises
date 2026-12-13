@@ -1,0 +1,121 @@
+import 'package:piano_exercises/features/catalog/catalog.dart';
+import 'package:piano_exercises/features/piece_learning/domain/adaptive_coach.dart';
+import 'package:piano_exercises/features/piece_learning/domain/learning_models.dart';
+import 'package:piano_exercises/features/piece_practice/piece_practice.dart';
+import 'package:piano_exercises/shared/music/music.dart';
+
+/// Family key scoping [LearningSessionController] to a catalog piece and route.
+final class LearningSessionKey {
+  const LearningSessionKey({required this.piece, required this.routeId});
+
+  final Piece piece;
+  final int routeId;
+
+  @override
+  bool operator ==(Object other) {
+    return identical(this, other) ||
+        (other is LearningSessionKey &&
+            other.piece.id == piece.id &&
+            other.routeId == routeId);
+  }
+
+  @override
+  int get hashCode => Object.hash(piece.id, routeId);
+}
+
+/// Immutable UI and practice coordination state for one guided learning session.
+final class LearningSessionState {
+  LearningSessionState({
+    required this.piece,
+    this.snapshot,
+    List<LearningStage> stages = const <LearningStage>[],
+    this.activeStage,
+    this.activeSection,
+    this.activeHandScope = LearningHandScope.both,
+    this.whiteKeysEnabled = false,
+    this.canToggleWhiteKeys = false,
+    this.canSwitchHands = false,
+    this.activeScore,
+    this.practiceKey,
+    this.isLoading = true,
+    this.loadError,
+    this.isMidiDisconnected = false,
+    this.isTransitioning = false,
+    this.wrongNotesCount = 0,
+    this.stallsCount = 0,
+    this.expectedSlicesCount = 0,
+    this.pendingCoachResult,
+  }) : stages = List<LearningStage>.unmodifiable(stages);
+
+  factory LearningSessionState.loading({required Piece piece}) {
+    return LearningSessionState(piece: piece, isLoading: true);
+  }
+
+  final Piece piece;
+  final LearningPlanSnapshot? snapshot;
+  final List<LearningStage> stages;
+  final LearningStage? activeStage;
+  final LearningSection? activeSection;
+  final LearningHandScope activeHandScope;
+  final bool whiteKeysEnabled;
+  final bool canToggleWhiteKeys;
+  final bool canSwitchHands;
+  final Score? activeScore;
+  final PracticeSessionKey? practiceKey;
+  final bool isLoading;
+  final Object? loadError;
+  final bool isMidiDisconnected;
+  final bool isTransitioning;
+  final int wrongNotesCount;
+  final int stallsCount;
+  final int expectedSlicesCount;
+  final CoachEvaluationResult? pendingCoachResult;
+
+  LearningSessionState copyWith({
+    Piece? piece,
+    LearningPlanSnapshot? snapshot,
+    List<LearningStage>? stages,
+    LearningStage? activeStage,
+    LearningSection? activeSection,
+    LearningHandScope? activeHandScope,
+    bool? whiteKeysEnabled,
+    bool? canToggleWhiteKeys,
+    bool? canSwitchHands,
+    Score? activeScore,
+    PracticeSessionKey? practiceKey,
+    bool? isLoading,
+    Object? loadError,
+    bool clearLoadError = false,
+    bool? isMidiDisconnected,
+    bool? isTransitioning,
+    int? wrongNotesCount,
+    int? stallsCount,
+    int? expectedSlicesCount,
+    CoachEvaluationResult? pendingCoachResult,
+    bool clearPendingCoach = false,
+  }) {
+    return LearningSessionState(
+      piece: piece ?? this.piece,
+      snapshot: snapshot ?? this.snapshot,
+      stages: stages ?? this.stages,
+      activeStage: activeStage ?? this.activeStage,
+      activeSection: activeSection ?? this.activeSection,
+      activeHandScope: activeHandScope ?? this.activeHandScope,
+      whiteKeysEnabled: whiteKeysEnabled ?? this.whiteKeysEnabled,
+      canToggleWhiteKeys: canToggleWhiteKeys ?? this.canToggleWhiteKeys,
+      canSwitchHands: canSwitchHands ?? this.canSwitchHands,
+      activeScore: activeScore ?? this.activeScore,
+      practiceKey: practiceKey ?? this.practiceKey,
+      isLoading: isLoading ?? this.isLoading,
+      loadError: clearLoadError ? null : (loadError ?? this.loadError),
+      isMidiDisconnected: isMidiDisconnected ?? this.isMidiDisconnected,
+      isTransitioning: isTransitioning ?? this.isTransitioning,
+      wrongNotesCount: wrongNotesCount ?? this.wrongNotesCount,
+      stallsCount: stallsCount ?? this.stallsCount,
+      expectedSlicesCount: expectedSlicesCount ?? this.expectedSlicesCount,
+      pendingCoachResult: clearPendingCoach
+          ? null
+          : (pendingCoachResult ?? this.pendingCoachResult),
+    );
+  }
+}

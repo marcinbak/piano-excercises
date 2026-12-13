@@ -10,6 +10,7 @@ import 'package:piano_exercises/app/app_navigation_shell.dart';
 import 'package:piano_exercises/features/catalog/catalog.dart';
 import 'package:piano_exercises/features/drill/drill.dart';
 import 'package:piano_exercises/features/midi/midi.dart';
+import 'package:piano_exercises/features/piece_learning/piece_learning.dart';
 import 'package:piano_exercises/features/piece_practice/piece_practice.dart';
 import 'package:piano_exercises/features/progression/progression.dart';
 import 'package:piano_exercises/features/score_editor/score_editor.dart';
@@ -164,7 +165,33 @@ void main() {
       );
       expect(container.read(drillControllerProvider.notifier).isPaused, isTrue);
 
-      // Switch Drills -> Library: DrillController stays paused and ignores MIDI notes.
+      // Switch Drills -> Learn: DrillController & Compose stay paused; picker opens GuidedPracticeScreen.
+      await tester.tap(find.byKey(const ValueKey<String>('shell_nav_learn')));
+      await tester.pumpAndSettle();
+      expect(find.byType(LearnHubScreen), findsOneWidget);
+      expect(container.read(drillControllerProvider.notifier).isPaused, isTrue);
+      expect(
+        container
+            .read(
+              scoreEditorControllerProvider(ScoreEditorSessionId.composeTab)
+                  .notifier,
+            )
+            .isPaused,
+        isTrue,
+      );
+      await tester.tap(
+        find.byKey(const ValueKey<String>('learn-empty-choose-button')),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(
+        find.byKey(const ValueKey<String>('learn-picker-piece-p1')),
+      );
+      await tester.pumpAndSettle();
+      expect(find.byType(GuidedPracticeScreen), findsOneWidget);
+      await tester.pageBack();
+      await tester.pumpAndSettle();
+
+      // Switch Learn -> Library: DrillController stays paused and ignores MIDI notes.
       await tester.tap(find.byKey(const ValueKey<String>('shell_nav_catalog')));
       await tester.pumpAndSettle();
       expect(find.text('Library'), findsWidgets);
@@ -205,6 +232,12 @@ void main() {
       expect(container.read(drillControllerProvider.notifier).isPaused, isTrue);
 
       // Switch Catalog -> Compose: Drill paused, Compose unpaused & receives MIDI notes.
+      await tester.tap(find.byKey(const ValueKey<String>('shell_nav_learn')));
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      expect(find.byType(LearnHubScreen), findsOneWidget);
+      expect(container.read(drillControllerProvider.notifier).isPaused, isTrue);
+
       await tester.tap(find.byKey(const ValueKey<String>('shell_nav_compose')));
       await tester.pumpAndSettle();
       expect(find.byType(ScoreEditorScreen), findsOneWidget);
@@ -377,6 +410,12 @@ void main() {
       expect(find.text('Library'), findsWidgets);
       expect(container.read(drillControllerProvider.notifier).isPaused, isTrue);
 
+      await tester.tap(find.byKey(const ValueKey<String>('shell_nav_learn')));
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      expect(find.byType(LearnHubScreen), findsOneWidget);
+      expect(container.read(drillControllerProvider.notifier).isPaused, isTrue);
+
       await tester.tap(find.byKey(const ValueKey<String>('shell_nav_compose')));
       await tester.pumpAndSettle();
       expect(tester.takeException(), isNull);
@@ -405,11 +444,15 @@ void main() {
       createProgressionRepository: () async {
         throw StateError('Simulated storage plugin failure');
       },
+      createLearningRepository: () async {
+        throw StateError('Simulated learning DB failure');
+      },
     );
     expect(
       fallbackRoot.progressionRepository,
       isA<InMemoryProgressionRepository>(),
     );
+    expect(fallbackRoot.learningRepository, isA<InMemoryLearningRepository>());
   });
 
   test('bootstrapPianoExercisesRoot skips purgeOrphans when catalog repository falls back', () async {
