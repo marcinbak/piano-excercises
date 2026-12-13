@@ -41,7 +41,7 @@ class _CatalogScreenState extends ConsumerState<CatalogScreen> {
 
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Piece Catalog'),
+        title: const Text('Library'),
         actions: <Widget>[
           ...widget.appBarActions,
           IconButton(

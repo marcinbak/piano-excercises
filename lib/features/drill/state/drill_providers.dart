@@ -75,6 +75,17 @@ class DrillController extends Notifier<DrillSessionState> {
   }
 
   /// Resets drill progression to Stage 1 and starts a clean prompt.
+  /// Starts a fresh prompt timer for the active stage without clearing progression stats.
+  void beginSession() {
+    _cancelCorrectHoldTimer();
+    _coalescer.resetActivePrompt();
+    final stage = ref.read(progressionControllerProvider).activeStage;
+    state = DrillSessionState(
+      targetNote: _selector.selectFromPool(stage.cumulativeNotes),
+      promptStartedAtMs: _clockMs(),
+    );
+  }
+
   void resetSession() {
     _cancelCorrectHoldTimer();
     _coalescer.resetActivePrompt();

@@ -6,12 +6,13 @@ import 'package:piano_exercises/features/catalog/catalog.dart';
 import 'package:piano_exercises/features/drill/drill.dart';
 import 'package:piano_exercises/features/midi/midi.dart';
 import 'package:piano_exercises/features/piece_practice/piece_practice.dart';
+import 'package:piano_exercises/features/progression/progression.dart';
 import 'package:piano_exercises/features/score_editor/score_editor.dart';
 
 /// Top-level navigation destinations in [AppNavigationShell].
 enum AppShellTab { drill, catalog, compose }
 
-/// Responsive root shell switching between Drill, Catalog, and Compose with strict MIDI pause gating.
+/// Responsive root shell switching between Drills, Library, and Compose with strict MIDI pause gating.
 class AppNavigationShell extends ConsumerStatefulWidget {
   const AppNavigationShell({super.key, this.initialTab = AppShellTab.drill});
 
@@ -25,6 +26,7 @@ class _AppNavigationShellState extends ConsumerState<AppNavigationShell> {
   late AppShellTab _selectedTab;
   int _modalPauseDepth = 0;
   bool _isRouteOpen = false;
+  bool _isDrillSessionOpen = false;
 
   @override
   void initState() {
@@ -51,7 +53,10 @@ class _AppNavigationShellState extends ConsumerState<AppNavigationShell> {
       onAfterClose: _restoreAfterModal,
     );
     final content = switch (_selectedTab) {
-      AppShellTab.drill => const DrillScreen(),
+      AppShellTab.drill => DrillsHubScreen(
+        onOpenStage: (stageId) => unawaited(_openDrillSession(stageId)),
+        appBarActions: <Widget>[sharedMidiButton],
+      ),
       AppShellTab.catalog => CatalogScreen(
         onSelectVariant: (piece, variant) =>
             unawaited(_openPieceScore(piece, variant)),
@@ -87,13 +92,13 @@ class _AppNavigationShellState extends ConsumerState<AppNavigationShell> {
                     key: ValueKey<String>('shell_nav_drill'),
                     icon: Icon(Icons.music_note_outlined),
                     selectedIcon: Icon(Icons.music_note),
-                    label: 'Drill',
+                    label: 'Drills',
                   ),
                   NavigationDestination(
                     key: ValueKey<String>('shell_nav_catalog'),
                     icon: Icon(Icons.library_music_outlined),
                     selectedIcon: Icon(Icons.library_music),
-                    label: 'Catalog',
+                    label: 'Library',
                   ),
                   NavigationDestination(
                     key: ValueKey<String>('shell_nav_compose'),
@@ -121,7 +126,7 @@ class _AppNavigationShellState extends ConsumerState<AppNavigationShell> {
                       icon: Icon(Icons.music_note_outlined),
                       selectedIcon: Icon(Icons.music_note),
                       label: Text(
-                        'Drill',
+                        'Drills',
                         key: ValueKey<String>('shell_nav_drill'),
                       ),
                     ),
@@ -129,7 +134,7 @@ class _AppNavigationShellState extends ConsumerState<AppNavigationShell> {
                       icon: Icon(Icons.library_music_outlined),
                       selectedIcon: Icon(Icons.library_music),
                       label: Text(
-                        'Catalog',
+                        'Library',
                         key: ValueKey<String>('shell_nav_catalog'),
                       ),
                     ),
@@ -145,7 +150,14 @@ class _AppNavigationShellState extends ConsumerState<AppNavigationShell> {
                 ),
               ),
               const VerticalDivider(width: 1, thickness: 1),
-              Expanded(child: content),
+              Expanded(
+                child: MediaQuery.removePadding(
+                  context: context,
+                  removeLeft: Directionality.of(context) == TextDirection.ltr,
+                  removeRight: Directionality.of(context) == TextDirection.rtl,
+                  child: content,
+                ),
+              ),
             ],
           ),
         );
@@ -166,13 +178,18 @@ class _AppNavigationShellState extends ConsumerState<AppNavigationShell> {
     if (!mounted) {
       return;
     }
-    final blocked = _modalPauseDepth > 0 || _isRouteOpen;
+    final modalBlocked = _modalPauseDepth > 0;
     ref
         .read(drillControllerProvider.notifier)
-        .setPaused(blocked || _selectedTab != AppShellTab.drill);
+        .setPaused(modalBlocked || !_isDrillSessionOpen);
     ref
         .read(scoreEditorPausedProvider.notifier)
-        .setPaused(blocked || _selectedTab != AppShellTab.compose);
+        .setPaused(
+          modalBlocked ||
+              _isRouteOpen ||
+              _isDrillSessionOpen ||
+              _selectedTab != AppShellTab.compose,
+        );
   }
 
   void _pauseBeforeModal() {
@@ -187,8 +204,25 @@ class _AppNavigationShellState extends ConsumerState<AppNavigationShell> {
     _syncTabPauses();
   }
 
+  Future<void> _openDrillSession(StageId stageId) async {
+    if (_modalPauseDepth > 0 || _isRouteOpen || _isDrillSessionOpen) {
+      return;
+    }
+    _isDrillSessionOpen = true;
+    ref.read(drillControllerProvider.notifier).beginSession();
+    _syncTabPauses();
+    try {
+      await Navigator.of(context).push<void>(
+        MaterialPageRoute<void>(builder: (_) => const DrillScreen()),
+      );
+    } finally {
+      _isDrillSessionOpen = false;
+      _syncTabPauses();
+    }
+  }
+
   Future<void> _openPieceScore(Piece piece, ScoreVariant variant) async {
-    if (_isRouteOpen) {
+    if (_modalPauseDepth > 0 || _isRouteOpen || _isDrillSessionOpen) {
       return;
     }
     _isRouteOpen = true;
@@ -210,7 +244,7 @@ class _AppNavigationShellState extends ConsumerState<AppNavigationShell> {
   }
 
   Future<void> _openScoreEditor(Piece piece, ScoreVariant variant) async {
-    if (_isRouteOpen) {
+    if (_modalPauseDepth > 0 || _isRouteOpen || _isDrillSessionOpen) {
       return;
     }
     _isRouteOpen = true;
