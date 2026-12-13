@@ -103,7 +103,7 @@ void main() {
             drillRandomIntProvider.overrideWithValue((_) => 0),
             drillClockMsProvider.overrideWithValue(() => nowMs),
           ],
-          child: const MaterialApp(home: DrillScreen()),
+          child: const MaterialApp(home: DrillScreen(showStageSelector: true)),
         ),
       );
       await tester.pump();
@@ -268,7 +268,7 @@ void main() {
             midiRepositoryProvider.overrideWithValue(repository),
             drillRandomIntProvider.overrideWithValue((_) => 0),
           ],
-          child: const MaterialApp(home: DrillScreen()),
+          child: const MaterialApp(home: DrillScreen(showStageSelector: true)),
         ),
       );
       await tester.pump();
@@ -369,7 +369,7 @@ void main() {
       await tester.pumpWidget(
         ProviderScope(
           overrides: [midiRepositoryProvider.overrideWithValue(repository)],
-          child: const MaterialApp(home: DrillScreen()),
+          child: const MaterialApp(home: DrillScreen(showStageSelector: true)),
         ),
       );
       await tester.pump();
@@ -395,7 +395,7 @@ void main() {
             midiRepositoryProvider.overrideWithValue(repository),
             drillRandomIntProvider.overrideWithValue((_) => 0),
           ],
-          child: const MaterialApp(home: DrillScreen()),
+          child: const MaterialApp(home: DrillScreen(showStageSelector: true)),
         ),
       );
       await tester.pump();

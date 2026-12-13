@@ -149,25 +149,25 @@ void main() {
       final shellContext = tester.element(find.byType(AppNavigationShell));
       final container = ProviderScope.containerOf(shellContext);
 
-      // Default tab is Drill; DrillController starts unpaused.
-      expect(find.text('Sight-Reading Drill'), findsOneWidget);
+      // Default tab is Drills Hub; DrillController starts paused until a session opens.
       expect(
-        find.byKey(const ValueKey<String>('grand-staff-card')),
+        find.byKey(const ValueKey<String>('drills-hub-list')),
+        findsOneWidget,
+      );
+      expect(
+        find.byKey(const ValueKey<String>('drills-continue-button')),
         findsOneWidget,
       );
       expect(
         find.byKey(const ValueKey<String>('midi-status-button')),
         findsOneWidget,
       );
-      expect(
-        container.read(drillControllerProvider.notifier).isPaused,
-        isFalse,
-      );
+      expect(container.read(drillControllerProvider.notifier).isPaused, isTrue);
 
-      // Switch Drill -> Catalog: DrillController pauses and ignores MIDI notes.
+      // Switch Drills -> Library: DrillController stays paused and ignores MIDI notes.
       await tester.tap(find.byKey(const ValueKey<String>('shell_nav_catalog')));
       await tester.pumpAndSettle();
-      expect(find.text('Piece Catalog'), findsOneWidget);
+      expect(find.text('Library'), findsWidgets);
       expect(
         find.byKey(const ValueKey<String>('midi-status-button')),
         findsOneWidget,
@@ -190,10 +190,10 @@ void main() {
 
       await tester.pageBack();
       await tester.pumpAndSettle();
-      expect(find.text('Piece Catalog'), findsOneWidget);
+      expect(find.text('Library'), findsWidgets);
       expect(container.read(drillControllerProvider.notifier).isPaused, isTrue);
 
-      // Open PieceScoreScreen from Catalog -> Drill stays paused during & after pop.
+      // Open PieceScoreScreen from Library -> Drill stays paused during & after pop.
       await tester.tap(find.byKey(const ValueKey<String>('open_variant_v1')));
       await tester.pumpAndSettle();
       expect(find.byType(PieceScoreScreen), findsOneWidget);
@@ -201,7 +201,7 @@ void main() {
 
       await tester.pageBack();
       await tester.pumpAndSettle();
-      expect(find.text('Piece Catalog'), findsOneWidget);
+      expect(find.text('Library'), findsWidgets);
       expect(container.read(drillControllerProvider.notifier).isPaused, isTrue);
 
       // Switch Catalog -> Compose: Drill paused, Compose unpaused & receives MIDI notes.
@@ -260,7 +260,7 @@ void main() {
         isFalse,
       );
 
-      // Switch Compose -> Drill: Compose pauses & retains draft; Drill resumes and grades MIDI notes.
+      // Switch Compose -> Drills Hub: Compose pauses & retains draft; Drill stays paused on hub.
       await tester.tap(find.byKey(const ValueKey<String>('shell_nav_drill')));
       await tester.pumpAndSettle();
       expect(
@@ -272,10 +272,7 @@ void main() {
             .isPaused,
         isTrue,
       );
-      expect(
-        container.read(drillControllerProvider.notifier).isPaused,
-        isFalse,
-      );
+      expect(container.read(drillControllerProvider.notifier).isPaused, isTrue);
       expect(
         container
             .read(
@@ -287,6 +284,17 @@ void main() {
         hasLength(1),
       );
 
+      // Launch active DrillScreen from hub -> Drill unpauses and grades MIDI notes, re-pauses on pop.
+      await tester.tap(
+        find.byKey(const ValueKey<String>('drills-continue-button')),
+      );
+      await tester.pumpAndSettle();
+      expect(find.byType(DrillScreen), findsOneWidget);
+      expect(
+        container.read(drillControllerProvider.notifier).isPaused,
+        isFalse,
+      );
+
       midiRepo.emitNoteOn(60);
       await tester.pump(const Duration(milliseconds: 40));
       midiRepo.emitNoteOff(60);
@@ -295,6 +303,10 @@ void main() {
         container.read(drillControllerProvider).lastResult?.status,
         DrillFeedbackStatus.correct,
       );
+
+      await tester.pageBack();
+      await tester.pumpAndSettle();
+      expect(container.read(drillControllerProvider.notifier).isPaused, isTrue);
 
       // Catalog -> Edit variant round-trip and PieceScoreScreen -> Edit variant round-trip.
       await tester.tap(find.byKey(const ValueKey<String>('shell_nav_catalog')));
@@ -362,7 +374,7 @@ void main() {
       );
       expect(tester.takeException(), isNull);
       expect(find.byType(NavigationRail), findsOneWidget);
-      expect(find.text('Piece Catalog'), findsOneWidget);
+      expect(find.text('Library'), findsWidgets);
       expect(container.read(drillControllerProvider.notifier).isPaused, isTrue);
 
       await tester.tap(find.byKey(const ValueKey<String>('shell_nav_compose')));
@@ -374,11 +386,11 @@ void main() {
       await tester.tap(find.byKey(const ValueKey<String>('shell_nav_drill')));
       await tester.pumpAndSettle();
       expect(tester.takeException(), isNull);
-      expect(find.text('Sight-Reading Drill'), findsOneWidget);
       expect(
-        container.read(drillControllerProvider.notifier).isPaused,
-        isFalse,
+        find.byKey(const ValueKey<String>('drills-hub-list')),
+        findsOneWidget,
       );
+      expect(container.read(drillControllerProvider.notifier).isPaused, isTrue);
     },
   );
 

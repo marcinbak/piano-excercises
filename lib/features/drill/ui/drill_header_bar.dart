@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:piano_exercises/features/drill/domain/drill_session.dart';
+import 'package:piano_exercises/features/drill/ui/drill_progress_beads.dart';
 import 'package:piano_exercises/features/progression/progression.dart';
 import 'package:piano_exercises/shared/theme/theme.dart';
 
@@ -88,18 +89,17 @@ class DrillStatsBar extends StatelessWidget {
         ? '${lastResult!.reactionTimeMs} ms'
         : '—';
     final isMastered = criteria.isSatisfiedBy(stats);
-    final masteryProgress = (stats.attempts / criteria.minAttempts).clamp(
-      0.0,
-      1.0,
-    );
+    final clampedHits = stats.correctAttempts.clamp(0, criteria.minAttempts);
     final nextStageNumber = stage.id.number < ProgressionCatalog.stages.length
         ? stage.id.number + 1
         : null;
     final masteryLabel = isMastered
         ? 'Mastered'
+        : stats.correctAttempts >= criteria.minAttempts
+        ? 'Need ${(criteria.minAccuracy * 100).round()}% & ${criteria.minStreak} streak'
         : nextStageNumber != null
-        ? '${stats.attempts}/${criteria.minAttempts} to Stage $nextStageNumber'
-        : '${stats.attempts}/${criteria.minAttempts} attempts';
+        ? '$clampedHits/${criteria.minAttempts} to Stage $nextStageNumber'
+        : '$clampedHits/${criteria.minAttempts} hits';
 
     return Container(
       key: const ValueKey<String>('drill-stats-bar'),
@@ -193,16 +193,12 @@ class DrillStatsBar extends StatelessWidget {
                       ],
                     ),
                     const SizedBox(height: AppSpacing.xs + 2),
-                    ClipRRect(
-                      borderRadius: BorderRadius.circular(AppRadii.pill),
-                      child: LinearProgressIndicator(
-                        value: masteryProgress,
-                        minHeight: 5,
-                        backgroundColor: tokens.elevated,
-                        valueColor: AlwaysStoppedAnimation<Color>(
-                          isMastered ? tokens.success : tokens.accentPrimary,
-                        ),
-                      ),
+                    DrillProgressBeads(
+                      completedCount: stats.correctAttempts,
+                      total: criteria.minAttempts,
+                      isMastered: isMastered,
+                      beadSize: 8,
+                      spacing: 5,
                     ),
                   ],
                 ),

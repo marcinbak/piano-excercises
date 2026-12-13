@@ -10,7 +10,9 @@ import 'package:piano_exercises/shared/theme/theme.dart';
 
 /// Primary sight-reading drill screen displaying grand staff and BLE-MIDI feedback.
 class DrillScreen extends ConsumerStatefulWidget {
-  const DrillScreen({super.key});
+  const DrillScreen({super.key, this.showStageSelector = false});
+
+  final bool showStageSelector;
 
   @override
   ConsumerState<DrillScreen> createState() => _DrillScreenState();
@@ -26,7 +28,13 @@ class _DrillScreenState extends ConsumerState<DrillScreen> {
 
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Sight-Reading Drill'),
+        title: Text(
+          widget.showStageSelector
+              ? 'Sight-Reading Drill'
+              : 'Stage ${progression.activeStage.id.number} · ${progression.activeStage.title}',
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+        ),
         actions: <Widget>[
           MidiStatusActionButton(
             onBeforeOpen: () {
@@ -68,13 +76,15 @@ class _DrillScreenState extends ConsumerState<DrillScreen> {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: <Widget>[
-                        DrillStageSelector(
-                          progression: progression,
-                          onSelectStage: (stageId) => ref
-                              .read(progressionControllerProvider.notifier)
-                              .selectStage(stageId),
-                        ),
-                        const SizedBox(height: AppSpacing.md),
+                        if (widget.showStageSelector) ...<Widget>[
+                          DrillStageSelector(
+                            progression: progression,
+                            onSelectStage: (stageId) => ref
+                                .read(progressionControllerProvider.notifier)
+                                .selectStage(stageId),
+                          ),
+                          const SizedBox(height: AppSpacing.md),
+                        ],
                         DrillStatsBar(
                           progression: progression,
                           lastResult: sessionState.lastResult,
