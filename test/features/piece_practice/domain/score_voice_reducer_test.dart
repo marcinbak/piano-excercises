@@ -10,6 +10,7 @@ ScoreNote _note(
   Accidental accidental = Accidental.natural,
   TieType tie = TieType.none,
   DurationValue? duration,
+  int voice = 1,
 }) {
   return ScoreNote(
     staffNote: StaffNote.validated(
@@ -20,6 +21,7 @@ ScoreNote _note(
     ),
     duration: duration ?? DurationValue(base: NoteBaseDuration.quarter),
     tie: tie,
+    voice: voice,
   );
 }
 
@@ -496,6 +498,68 @@ void main() {
       );
       expect(reduced.slices[2].trebleNotes.single.tie, TieType.stop);
       expect(reduced.slices[2].trebleNotes.single.requiresAttack, isFalse);
+    });
+
+    test('different-duration ties on same pitch do not falsely match early and leave orphaned stop', () {
+      final half = DurationValue(base: NoteBaseDuration.half);
+      final score = Score(
+        title: 'Mixed Duration Unison Ties',
+        scale: Scale.fromKeySignature(KeySignature.cMajor),
+        timeSignature: TimeSignature.common,
+        measures: <ScoreMeasure>[
+          ScoreMeasure(
+            measureNumber: 1,
+            slices: <ScoreSlice>[
+              ScoreSlice(
+                sliceIndex: 0,
+                measureNumber: 1,
+                beatOffset: const RationalBeats.zero(),
+                beatDuration: RationalBeats(1, 1),
+                trebleNotes: <ScoreNote>[
+                  _note(
+                    DiatonicNote.g,
+                    4,
+                    tie: TieType.start,
+                    duration: half,
+                    voice: 1,
+                  ),
+                  _note(DiatonicNote.g, 4, tie: TieType.start, voice: 2),
+                ],
+              ),
+              ScoreSlice(
+                sliceIndex: 1,
+                measureNumber: 1,
+                beatOffset: RationalBeats(1, 1),
+                beatDuration: RationalBeats(1, 1),
+                trebleNotes: <ScoreNote>[
+                  _note(DiatonicNote.g, 4, tie: TieType.stop, voice: 2),
+                ],
+              ),
+              ScoreSlice(
+                sliceIndex: 2,
+                measureNumber: 1,
+                beatOffset: RationalBeats(2, 1),
+                beatDuration: RationalBeats(1, 1),
+                trebleNotes: <ScoreNote>[
+                  _note(DiatonicNote.g, 4, tie: TieType.stop, voice: 1),
+                ],
+              ),
+            ],
+          ),
+        ],
+      );
+
+      final reduced = ScoreVoiceReducer.reduce(
+        score,
+        VoiceReductionMode.outline,
+      );
+
+      for (final slice in reduced.slices) {
+        final note = slice.trebleNotes.single;
+        expect(note.tie, isNot(TieType.stop));
+        expect(note.tie, TieType.none);
+        expect(note.requiresAttack, isTrue);
+      }
     });
 
     test('melodyOnly clears bassRest while keeping trebleRest', () {

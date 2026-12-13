@@ -412,9 +412,15 @@ class _PieceScoreScreenState extends ConsumerState<PieceScoreScreen> {
           .showSnackBar(SnackBar(content: Text(message)));
       return;
     }
-    final refreshedPiece = await ref.refresh(
-      livePieceProvider(piece.id).future,
-    );
+    Piece? refreshedPiece;
+    try {
+      refreshedPiece = await ref.refresh(livePieceProvider(piece.id).future);
+    } catch (_) {
+      if (!mounted) {
+        return;
+      }
+      refreshedPiece = updated;
+    }
     if (!mounted) {
       return;
     }

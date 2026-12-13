@@ -531,4 +531,106 @@ void main() {
       expect(savedChip.selected, isTrue);
     },
   );
+
+  testWidgets(
+    'handles livePieceProvider reload exception or route pop mid-reload cleanly',
+    (tester) async {
+      final fakeMidi = _FakeMidiRepository();
+      addTearDown(fakeMidi.dispose);
+      final repo = _DelayedLookupCatalogRepository(InMemoryCatalogRepository());
+      final store = InMemoryScoreFileStore();
+      const serializer = MusicXmlScoreSerializer();
+      final score = _buildDMajorScore();
+      final pathOrig = await store.saveScoreBytes(
+        variantId: 'v-orig',
+        format: ScoreFormat.musicXml,
+        bytes: serializer.serialize(score),
+      );
+      final variantOrig = ScoreVariant(
+        id: 'v-orig',
+        pieceId: 'p-ode',
+        difficultyTier: DifficultyTier.intermediate,
+        label: 'Original',
+        fileName: 'ode.musicxml',
+        storedRelativePath: pathOrig,
+        importedAtMs: 1000,
+      );
+      final piece = await repo.createPiece(
+        Piece(
+          id: 'p-ode',
+          title: 'Ode to Joy',
+          artist: 'Beethoven',
+          scale: score.scale,
+          variants: <ScoreVariant>[variantOrig],
+        ),
+      );
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            midiRepositoryProvider.overrideWithValue(fakeMidi),
+            catalogRepositoryProvider.overrideWithValue(repo),
+            scoreFileStoreProvider.overrideWithValue(store),
+            scoreParserProvider.overrideWithValue(const MusicXmlScoreParser()),
+            scoreSerializerProvider.overrideWithValue(
+              const MusicXmlScoreSerializer(),
+            ),
+          ],
+          child: MaterialApp(
+            home: Builder(
+              builder: (context) => Scaffold(
+                body: TextButton(
+                  onPressed: () => Navigator.of(context).push(
+                    MaterialPageRoute<void>(
+                      builder: (_) => PieceScoreScreen(
+                        piece: piece,
+                        initialVariant: variantOrig,
+                      ),
+                    ),
+                  ),
+                  child: const Text('Open'),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.tap(find.text('Open'));
+      await tester.pumpAndSettle();
+
+      await tester.tap(
+        find.byKey(const ValueKey<String>('piece-score-simplify-button')),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.tap(
+        find.byKey(const ValueKey<String>('simplify-key-natural')),
+      );
+      await tester.pumpAndSettle();
+
+      repo.armGateOnNextAttach = true;
+      await tester.ensureVisible(
+        find.byKey(const ValueKey<String>('simplify-save-variant-button')),
+      );
+      await tester.tap(
+        find.byKey(const ValueKey<String>('simplify-save-variant-button')),
+      );
+
+      for (var i = 0; i < 6; i += 1) {
+        await tester.pump(const Duration(milliseconds: 10));
+      }
+      expect(repo.getPieceGate, isNotNull);
+
+      // Pop PieceScoreScreen mid-reload so autoDispose livePieceProvider disposes.
+      Navigator.of(tester.element(find.byType(PieceScoreScreen))).pop();
+      await tester.pumpAndSettle();
+
+      repo.getPieceGate!.completeError(StateError('Provider disposed'));
+      repo.getPieceGate = null;
+      await tester.pumpAndSettle();
+
+      expect(find.text('Open'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    },
+  );
 }

@@ -184,9 +184,8 @@ abstract final class ScoreVoiceReducer {
       final midi = note.midiNote.number;
       final expectedEnd = pendingByPitch[midi];
       final matched = forward
-          ? expectedEnd != null
-          : (expectedEnd != null &&
-                (sliceStart + note.duration.quarterBeats) == expectedEnd);
+          ? expectedEnd == sliceStart
+          : expectedEnd == (sliceStart + note.duration.quarterBeats);
       var nextTie = note.tie;
       if (nextTie == endpointToDrop && !matched) {
         nextTie = TieType.none;
