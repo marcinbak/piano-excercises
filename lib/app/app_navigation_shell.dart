@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:piano_exercises/app/app_shell_chrome.dart';
 import 'package:piano_exercises/features/catalog/catalog.dart';
 import 'package:piano_exercises/features/drill/drill.dart';
 import 'package:piano_exercises/features/midi/midi.dart';
@@ -9,8 +10,7 @@ import 'package:piano_exercises/features/piece_practice/piece_practice.dart';
 import 'package:piano_exercises/features/progression/progression.dart';
 import 'package:piano_exercises/features/score_editor/score_editor.dart';
 
-/// Top-level navigation destinations in [AppNavigationShell].
-enum AppShellTab { drill, catalog, compose }
+export 'package:piano_exercises/app/app_shell_chrome.dart' show AppShellTab;
 
 /// Responsive root shell switching between Drills, Library, and Compose with strict MIDI pause gating.
 class AppNavigationShell extends ConsumerStatefulWidget {
@@ -70,98 +70,10 @@ class _AppNavigationShellState extends ConsumerState<AppNavigationShell> {
       ),
     };
 
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        if (constraints.maxWidth < 600) {
-          return Scaffold(
-            body: content,
-            bottomNavigationBar: DecoratedBox(
-              position: DecorationPosition.foreground,
-              decoration: BoxDecoration(
-                border: Border(
-                  top: BorderSide(
-                    color: Theme.of(context).colorScheme.outlineVariant,
-                  ),
-                ),
-              ),
-              child: NavigationBar(
-                selectedIndex: _selectedTab.index,
-                onDestinationSelected: _selectTab,
-                destinations: const <NavigationDestination>[
-                  NavigationDestination(
-                    key: ValueKey<String>('shell_nav_drill'),
-                    icon: Icon(Icons.music_note_outlined),
-                    selectedIcon: Icon(Icons.music_note),
-                    label: 'Drills',
-                  ),
-                  NavigationDestination(
-                    key: ValueKey<String>('shell_nav_catalog'),
-                    icon: Icon(Icons.library_music_outlined),
-                    selectedIcon: Icon(Icons.library_music),
-                    label: 'Library',
-                  ),
-                  NavigationDestination(
-                    key: ValueKey<String>('shell_nav_compose'),
-                    icon: Icon(Icons.edit_note_outlined),
-                    selectedIcon: Icon(Icons.edit_note),
-                    label: 'Compose',
-                  ),
-                ],
-              ),
-            ),
-          );
-        }
-
-        return Scaffold(
-          body: Row(
-            children: <Widget>[
-              SafeArea(
-                right: false,
-                child: NavigationRail(
-                  selectedIndex: _selectedTab.index,
-                  onDestinationSelected: _selectTab,
-                  labelType: NavigationRailLabelType.all,
-                  destinations: const <NavigationRailDestination>[
-                    NavigationRailDestination(
-                      icon: Icon(Icons.music_note_outlined),
-                      selectedIcon: Icon(Icons.music_note),
-                      label: Text(
-                        'Drills',
-                        key: ValueKey<String>('shell_nav_drill'),
-                      ),
-                    ),
-                    NavigationRailDestination(
-                      icon: Icon(Icons.library_music_outlined),
-                      selectedIcon: Icon(Icons.library_music),
-                      label: Text(
-                        'Library',
-                        key: ValueKey<String>('shell_nav_catalog'),
-                      ),
-                    ),
-                    NavigationRailDestination(
-                      icon: Icon(Icons.edit_note_outlined),
-                      selectedIcon: Icon(Icons.edit_note),
-                      label: Text(
-                        'Compose',
-                        key: ValueKey<String>('shell_nav_compose'),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              const VerticalDivider(width: 1, thickness: 1),
-              Expanded(
-                child: MediaQuery.removePadding(
-                  context: context,
-                  removeLeft: Directionality.of(context) == TextDirection.ltr,
-                  removeRight: Directionality.of(context) == TextDirection.rtl,
-                  child: content,
-                ),
-              ),
-            ],
-          ),
-        );
-      },
+    return AppShellChrome(
+      selectedTab: _selectedTab,
+      onDestinationSelected: _selectTab,
+      body: content,
     );
   }
 
