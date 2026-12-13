@@ -9,6 +9,7 @@ import 'package:piano_exercises/features/piece_practice/ui/piece_practice_body.d
 import 'package:piano_exercises/features/piece_practice/ui/piece_score_fullscreen_view.dart';
 import 'package:piano_exercises/features/piece_practice/ui/piece_score_header_bar.dart';
 import 'package:piano_exercises/shared/music/music.dart';
+import 'package:piano_exercises/shared/theme/theme.dart';
 
 /// App bar rendered on [PieceScoreScreen] outside fullscreen mode.
 class PieceScoreAppBar extends StatelessWidget implements PreferredSizeWidget {
@@ -20,6 +21,8 @@ class PieceScoreAppBar extends StatelessWidget implements PreferredSizeWidget {
     required this.onBeforeModal,
     required this.onAfterModal,
     this.onEditArrangement,
+    this.onOpenSimplify,
+    this.isSimplified = false,
   });
 
   final String title;
@@ -28,16 +31,29 @@ class PieceScoreAppBar extends StatelessWidget implements PreferredSizeWidget {
   final VoidCallback onBeforeModal;
   final VoidCallback onAfterModal;
   final VoidCallback? onEditArrangement;
+  final VoidCallback? onOpenSimplify;
+  final bool isSimplified;
 
   @override
   Size get preferredSize => Size.fromHeight(isCompactHeight ? 48 : 56);
 
   @override
   Widget build(BuildContext context) {
+    final tokens = context.semanticColors;
     return AppBar(
       toolbarHeight: isCompactHeight ? 48 : null,
       title: Text(title, maxLines: 1, overflow: TextOverflow.ellipsis),
       actions: <Widget>[
+        if (onOpenSimplify != null)
+          IconButton(
+            key: const ValueKey<String>('piece-score-simplify-button'),
+            tooltip: isSimplified
+                ? 'Simplify score (active)'
+                : 'Simplify score',
+            color: isSimplified ? tokens.accentPrimary : null,
+            icon: const Icon(Icons.tune_rounded),
+            onPressed: onOpenSimplify,
+          ),
         if (onEditArrangement != null)
           IconButton(
             key: const ValueKey<String>('piece-score-edit-button'),

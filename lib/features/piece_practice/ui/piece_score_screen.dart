@@ -3,14 +3,18 @@ import 'dart:async';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:piano_exercises/features/catalog/catalog.dart';
+import 'package:piano_exercises/features/piece_practice/domain/score_simplification.dart';
+import 'package:piano_exercises/features/piece_practice/domain/score_simplifier.dart';
 import 'package:piano_exercises/features/piece_practice/state/piece_practice_controller.dart';
 import 'package:piano_exercises/features/piece_practice/state/piece_score_providers.dart';
+import 'package:piano_exercises/features/piece_practice/state/piece_simplification_provider.dart';
 import 'package:piano_exercises/features/piece_practice/state/practice_session_state.dart';
 import 'package:piano_exercises/features/piece_practice/ui/piece_practice_body.dart';
 import 'package:piano_exercises/features/piece_practice/ui/piece_score_fullscreen_view.dart';
 import 'package:piano_exercises/features/piece_practice/ui/piece_score_header_bar.dart';
 import 'package:piano_exercises/features/piece_practice/ui/piece_score_header_strip.dart';
 import 'package:piano_exercises/features/piece_practice/ui/piece_score_playback_controls.dart';
+import 'package:piano_exercises/features/piece_practice/ui/piece_simplify_sheet.dart';
 import 'package:piano_exercises/features/score_playback/score_playback.dart';
 import 'package:piano_exercises/shared/music/music.dart';
 import 'package:smufl_notation/smufl_notation.dart';
@@ -47,8 +51,12 @@ class _PieceScoreScreenState extends ConsumerState<PieceScoreScreen> {
   int _modalPauseDepth = 0;
   bool _wasExternallyPausedBeforeModal = false;
   bool _isOpeningLoopSheet = false;
+  bool _isOpeningSimplifySheet = false;
   bool _isOpeningEditor = false;
   PieceScoreFullscreenState _fullscreen = const PieceScoreFullscreenState();
+  Score? _cachedSourceScore;
+  ScoreSimplificationOptions? _cachedSimplification;
+  Score? _cachedSimplifiedScore;
 
   @override
   void initState() {
@@ -98,13 +106,20 @@ class _PieceScoreScreenState extends ConsumerState<PieceScoreScreen> {
       widget.initialVariant?.id,
       fallback: _selectedVariant,
     ).id;
-    final asyncScore =
+    final simplification = ref.watch(practiceSimplificationProvider(_routeId));
+    final rawAsyncScore =
         (widget.initialScore != null && activeVariant.id == initialId)
         ? AsyncData<Score>(widget.initialScore!)
         : ref
               .watch(variantScoreProvider(activeVariant))
               .whenData((parsed) => parsed.score);
+    final rawLoadedScore = rawAsyncScore.value;
+    final asyncScore = rawAsyncScore.whenData(
+      (score) => _resolveSimplifiedScore(score, simplification),
+    );
     final loadedScore = asyncScore.value;
+    final isSimplified =
+        rawLoadedScore != null && simplification.modifiesScore(rawLoadedScore);
     final screenSize = MediaQuery.sizeOf(context);
     final isCompactHeight = screenSize.height < 480;
     final session = watchPiecePracticeSession(
@@ -154,6 +169,16 @@ class _PieceScoreScreenState extends ConsumerState<PieceScoreScreen> {
             : PieceScoreAppBar(
                 title: effectivePiece.title,
                 isCompactHeight: isCompactHeight,
+                isSimplified: isSimplified,
+                onOpenSimplify: rawLoadedScore == null
+                    ? null
+                    : () => unawaited(
+                        _openSimplifySheet(
+                          effectivePiece,
+                          activeVariant,
+                          rawLoadedScore,
+                        ),
+                      ),
                 onEditArrangement:
                     (widget.onEditVariant != null &&
                         widget.initialScore == null)
@@ -287,11 +312,133 @@ class _PieceScoreScreenState extends ConsumerState<PieceScoreScreen> {
     }
   }
 
+  Score _resolveSimplifiedScore(
+    Score source,
+    ScoreSimplificationOptions options,
+  ) {
+    // Keep object identity stable across rebuilds for PracticeSessionKey equality.
+    if (identical(_cachedSourceScore, source) &&
+        _cachedSimplification == options &&
+        _cachedSimplifiedScore != null) {
+      return _cachedSimplifiedScore!;
+    }
+    final simplified = ScoreSimplifier.apply(source, options);
+    _cachedSourceScore = source;
+    _cachedSimplification = options;
+    _cachedSimplifiedScore = simplified;
+    return simplified;
+  }
+
   void _selectVariant(ScoreVariant variant) {
     if (variant.id != _selectedVariant.id) {
       ref.read(scorePlaybackControllerProvider(_playbackId).notifier).stop();
+      ref.read(practiceSimplificationProvider(_routeId).notifier).reset();
       setState(() => _selectedVariant = variant);
     }
+  }
+
+  Future<void> _openSimplifySheet(
+    Piece piece,
+    ScoreVariant variant,
+    Score sourceScore,
+  ) async {
+    if (_isOpeningSimplifySheet) {
+      return;
+    }
+    _isOpeningSimplifySheet = true;
+    _pauseBeforeModal();
+    try {
+      final result = await PieceSimplifySheet.show(
+        context,
+        sourceScore: sourceScore,
+        sourceVariant: variant,
+        initialOptions: ref.read(practiceSimplificationProvider(_routeId)),
+        canSaveVariant: widget.initialScore == null,
+      );
+      if (!mounted || result == null) {
+        return;
+      }
+      switch (result) {
+        case PieceSimplifyApply(:final options):
+          ref
+              .read(scorePlaybackControllerProvider(_playbackId).notifier)
+              .stop();
+          ref
+              .read(practiceSimplificationProvider(_routeId).notifier)
+              .setOptions(options);
+        case PieceSimplifySaveVariant(
+          :final options,
+          :final difficultyTier,
+          :final label,
+        ):
+          await _saveSimplifiedVariant(
+            piece: piece,
+            sourceScore: sourceScore,
+            options: options,
+            difficultyTier: difficultyTier,
+            label: label,
+          );
+      }
+    } finally {
+      _isOpeningSimplifySheet = false;
+      _restoreAfterModal();
+    }
+  }
+
+  Future<void> _saveSimplifiedVariant({
+    required Piece piece,
+    required Score sourceScore,
+    required ScoreSimplificationOptions options,
+    required DifficultyTier difficultyTier,
+    required String label,
+  }) async {
+    final simplified = ScoreSimplifier.apply(sourceScore, options);
+    final existingIds = piece.variants.map((v) => v.id).toSet();
+    final updated = await ref
+        .read(catalogControllerProvider.notifier)
+        .saveScoreAsVariant(
+          pieceId: piece.id,
+          score: simplified,
+          difficultyTier: difficultyTier,
+          variantLabel: label,
+        );
+    if (!mounted) {
+      return;
+    }
+    if (updated == null) {
+      final message =
+          ref.read(catalogErrorProvider) ?? 'Could not save arrangement.';
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text(message)));
+      return;
+    }
+    Piece? refreshedPiece;
+    try {
+      refreshedPiece = await ref.refresh(livePieceProvider(piece.id).future);
+    } catch (_) {
+      if (!mounted) {
+        return;
+      }
+      refreshedPiece = updated;
+    }
+    if (!mounted) {
+      return;
+    }
+    ScoreVariant? saved;
+    for (final candidate in (refreshedPiece ?? updated).variants) {
+      if (!existingIds.contains(candidate.id)) {
+        saved = candidate;
+        break;
+      }
+    }
+    ref.read(scorePlaybackControllerProvider(_playbackId).notifier).stop();
+    ref.read(practiceSimplificationProvider(_routeId).notifier).reset();
+    if (saved != null) {
+      final nextVariant = saved;
+      setState(() => _selectedVariant = nextVariant);
+    }
+    ScaffoldMessenger.of(context)
+        .showSnackBar(SnackBar(content: Text('Saved "$label"')));
   }
 
   Future<void> _openEditor(Piece piece, ScoreVariant variant) async {
