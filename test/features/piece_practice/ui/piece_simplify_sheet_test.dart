@@ -1,0 +1,348 @@
+import 'dart:async';
+import 'dart:io';
+
+import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:piano_exercises/features/catalog/catalog.dart';
+import 'package:piano_exercises/features/midi/midi.dart';
+import 'package:piano_exercises/features/piece_practice/piece_practice.dart';
+import 'package:piano_exercises/shared/music/music.dart';
+
+bool _bravuraLoaded = false;
+
+Future<void> _loadBravura() async {
+  TestWidgetsFlutterBinding.ensureInitialized();
+  if (_bravuraLoaded) {
+    return;
+  }
+  final bytes = File('assets/fonts/Bravura.otf').readAsBytesSync();
+  final loader = FontLoader('Bravura')
+    ..addFont(Future<ByteData>.value(ByteData.view(bytes.buffer)));
+  await loader.load();
+  _bravuraLoaded = true;
+}
+
+class _FakeMidiRepository implements MidiRepository {
+  final StreamController<List<MidiDeviceInfo>> devicesController =
+      StreamController<List<MidiDeviceInfo>>.broadcast();
+  final StreamController<MidiNoteEvent> noteEventsController =
+      StreamController<MidiNoteEvent>.broadcast();
+  final StreamController<MidiBluetoothStatus> bluetoothController =
+      StreamController<MidiBluetoothStatus>.broadcast();
+
+  @override
+  Stream<List<MidiDeviceInfo>> get devicesStream => devicesController.stream;
+
+  @override
+  Stream<MidiNoteEvent> get noteEventsStream => noteEventsController.stream;
+
+  @override
+  Stream<MidiBluetoothStatus> get bluetoothStateStream =>
+      bluetoothController.stream;
+
+  @override
+  MidiBluetoothStatus get currentBluetoothStatus =>
+      MidiBluetoothStatus.poweredOn;
+
+  @override
+  Future<List<MidiDeviceInfo>> currentDevices() async =>
+      const <MidiDeviceInfo>[];
+
+  @override
+  Future<void> startScan() async {}
+
+  @override
+  Future<void> stopScan() async {}
+
+  @override
+  Future<void> connect(MidiDeviceInfo device) async {}
+
+  @override
+  Future<void> disconnect(MidiDeviceInfo device) async {}
+
+  @override
+  Future<void> dispose() async {
+    await devicesController.close();
+    await noteEventsController.close();
+    await bluetoothController.close();
+  }
+}
+
+Score _buildDMajorScore() {
+  final dMajor = Scale.fromKeySignature(const KeySignature(2));
+  return Score(
+    title: 'Ode to Joy',
+    artist: 'Beethoven',
+    scale: dMajor,
+    timeSignature: TimeSignature.common,
+    measures: <ScoreMeasure>[
+      ScoreMeasure(
+        measureNumber: 1,
+        keySignature: const KeySignature(2),
+        slices: <ScoreSlice>[
+          ScoreSlice(
+            sliceIndex: 0,
+            measureNumber: 1,
+            beatOffset: const RationalBeats.zero(),
+            beatDuration: RationalBeats(2, 1),
+            trebleNotes: <ScoreNote>[
+              ScoreNote(
+                staffNote: StaffNote.validated(
+                  note: DiatonicNote.d,
+                  octave: 4,
+                  clef: Clef.treble,
+                ),
+                duration: DurationValue(base: NoteBaseDuration.half),
+              ),
+              ScoreNote(
+                staffNote: StaffNote.validated(
+                  note: DiatonicNote.f,
+                  octave: 4,
+                  clef: Clef.treble,
+                  accidental: Accidental.sharp,
+                ),
+                duration: DurationValue(base: NoteBaseDuration.half),
+              ),
+            ],
+            bassNotes: <ScoreNote>[
+              ScoreNote(
+                staffNote: StaffNote.validated(
+                  note: DiatonicNote.d,
+                  octave: 3,
+                  clef: Clef.bass,
+                ),
+                duration: DurationValue(base: NoteBaseDuration.half),
+              ),
+            ],
+          ),
+          ScoreSlice(
+            sliceIndex: 1,
+            measureNumber: 1,
+            beatOffset: RationalBeats(2, 1),
+            beatDuration: RationalBeats(2, 1),
+            trebleNotes: <ScoreNote>[
+              ScoreNote(
+                staffNote: StaffNote.validated(
+                  note: DiatonicNote.g,
+                  octave: 4,
+                  clef: Clef.treble,
+                ),
+                duration: DurationValue(base: NoteBaseDuration.half),
+              ),
+            ],
+          ),
+        ],
+      ),
+    ],
+  );
+}
+
+void main() {
+  setUpAll(_loadBravura);
+
+  testWidgets('applies live key transposition and melody-only in Wait-Mode', (
+    tester,
+  ) async {
+    final fakeMidi = _FakeMidiRepository();
+    addTearDown(fakeMidi.dispose);
+    final score = _buildDMajorScore();
+    final variant = ScoreVariant(
+      id: 'v-orig',
+      pieceId: 'p-ode',
+      difficultyTier: DifficultyTier.intermediate,
+      label: 'Original',
+      fileName: 'ode.musicxml',
+      storedRelativePath: 'scores/v-orig.musicxml',
+      importedAtMs: 1000,
+    );
+    final piece = Piece(
+      id: 'p-ode',
+      title: 'Ode to Joy',
+      artist: 'Beethoven',
+      scale: score.scale,
+      variants: <ScoreVariant>[variant],
+    );
+    final clockMs = <int>[0];
+
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          midiRepositoryProvider.overrideWithValue(fakeMidi),
+          practiceChordWindowProvider.overrideWithValue(
+            const Duration(milliseconds: 5),
+          ),
+          practiceSuccessHoldDurationProvider.overrideWithValue(
+            const Duration(milliseconds: 10),
+          ),
+          practiceClockMsProvider.overrideWithValue(() => clockMs[0]),
+        ],
+        child: MaterialApp(
+          home: PieceScoreScreen(
+            piece: piece,
+            initialVariant: variant,
+            initialScore: score,
+          ),
+        ),
+      ),
+    );
+    await tester.pump(const Duration(milliseconds: 50));
+    await tester.pumpAndSettle();
+
+    await tester.tap(
+      find.byKey(const ValueKey<String>('piece-score-simplify-button')),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(
+      find.byKey(const ValueKey<String>('simplify-key-natural')),
+    );
+    await tester.tap(
+      find.byKey(const ValueKey<String>('simplify-voice-melodyOnly')),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(
+      find.byKey(const ValueKey<String>('simplify-apply-button')),
+    );
+    await tester.pumpAndSettle();
+
+    // Transposed F#4 -> E4 (MIDI 64) alone satisfies slice 0 in melody-only mode.
+    fakeMidi.noteEventsController.add(
+      MidiNoteEvent.fromChannelMessage(
+        noteNumber: 64,
+        velocity: 96,
+        isNoteOn: true,
+        channel: 0,
+        deviceId: 'ble-1',
+        timestampMs: 0,
+      ),
+    );
+    await tester.pump(const Duration(milliseconds: 20));
+    await tester.pump(const Duration(milliseconds: 20));
+    fakeMidi.noteEventsController.add(
+      MidiNoteEvent.fromChannelMessage(
+        noteNumber: 64,
+        velocity: 0,
+        isNoteOn: false,
+        channel: 0,
+        deviceId: 'ble-1',
+        timestampMs: 50,
+      ),
+    );
+    await tester.pump(const Duration(milliseconds: 10));
+
+    // Next slice is G4 -> F4 (MIDI 65); playing it completes the 2-slice piece.
+    clockMs[0] = 100;
+    fakeMidi.noteEventsController.add(
+      MidiNoteEvent.fromChannelMessage(
+        noteNumber: 65,
+        velocity: 96,
+        isNoteOn: true,
+        channel: 0,
+        deviceId: 'ble-1',
+        timestampMs: 100,
+      ),
+    );
+    await tester.pump(const Duration(milliseconds: 20));
+    await tester.pump(const Duration(milliseconds: 20));
+
+    expect(
+      find.byKey(const ValueKey<String>('practice_completed_banner')),
+      findsOneWidget,
+    );
+  });
+
+  testWidgets('saves simplified score as attached catalog arrangement', (
+    tester,
+  ) async {
+    final fakeMidi = _FakeMidiRepository();
+    addTearDown(fakeMidi.dispose);
+    final repo = InMemoryCatalogRepository();
+    final store = InMemoryScoreFileStore();
+    const serializer = MusicXmlScoreSerializer();
+    final score = _buildDMajorScore();
+    final storedPath = await store.saveScoreBytes(
+      variantId: 'v-orig',
+      format: ScoreFormat.musicXml,
+      bytes: serializer.serialize(score),
+    );
+    final variant = ScoreVariant(
+      id: 'v-orig',
+      pieceId: 'p-ode',
+      difficultyTier: DifficultyTier.elementary,
+      label: 'Elementary',
+      fileName: 'ode.musicxml',
+      storedRelativePath: storedPath,
+      importedAtMs: 1000,
+    );
+    final piece = await repo.createPiece(
+      Piece(
+        id: 'p-ode',
+        title: 'Ode to Joy',
+        artist: 'Beethoven',
+        scale: score.scale,
+        variants: <ScoreVariant>[variant],
+      ),
+    );
+
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          midiRepositoryProvider.overrideWithValue(fakeMidi),
+          catalogRepositoryProvider.overrideWithValue(repo),
+          scoreFileStoreProvider.overrideWithValue(store),
+          scoreParserProvider.overrideWithValue(const MusicXmlScoreParser()),
+          scoreSerializerProvider.overrideWithValue(
+            const MusicXmlScoreSerializer(),
+          ),
+        ],
+        child: MaterialApp(
+          home: PieceScoreScreen(piece: piece, initialVariant: variant),
+        ),
+      ),
+    );
+    await tester.pump(const Duration(milliseconds: 50));
+    await tester.pumpAndSettle();
+
+    await tester.tap(
+      find.byKey(const ValueKey<String>('piece-score-simplify-button')),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(
+      find.byKey(const ValueKey<String>('simplify-key-natural')),
+    );
+    await tester.tap(
+      find.byKey(const ValueKey<String>('simplify-voice-outline')),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.ensureVisible(
+      find.byKey(const ValueKey<String>('simplify-save-variant-button')),
+    );
+    await tester.tap(
+      find.byKey(const ValueKey<String>('simplify-save-variant-button')),
+    );
+    await tester.pumpAndSettle();
+
+    final updated = await repo.getPieceById(piece.id);
+    expect(updated, isNotNull);
+    expect(updated!.variants.length, 2);
+    final savedVariant = updated.variants.firstWhere((v) => v.id != 'v-orig');
+    expect(savedVariant.difficultyTier, DifficultyTier.beginner);
+    expect(savedVariant.label, 'C Major · Outline');
+
+    final savedBytes = await store.readScoreBytes(
+      savedVariant.storedRelativePath,
+    );
+    final parsed = const MusicXmlScoreParser().parseBytes(
+      savedBytes,
+      fileName: savedVariant.fileName,
+    );
+    expect(parsed.score.scale.keySignature, KeySignature.cMajor);
+    expect(parsed.score.slices.first.trebleNotes.single.midiNote.number, 64);
+    expect(parsed.score.slices.first.bassNotes.single.midiNote.number, 48);
+  });
+}
