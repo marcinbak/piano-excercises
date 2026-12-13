@@ -3,6 +3,7 @@ import 'package:piano_exercises/features/catalog/catalog.dart';
 import 'package:piano_exercises/features/score_editor/domain/score_draft.dart';
 import 'package:piano_exercises/shared/music/music.dart';
 import 'package:piano_exercises/shared/notation/notation.dart';
+import 'package:piano_exercises/shared/theme/theme.dart';
 import 'package:smufl_notation/smufl_notation.dart';
 
 /// Builds a transient catalog [Piece] wrapper for practicing an unsaved editor draft.
@@ -99,19 +100,24 @@ class _ScoreEditorViewportState extends State<ScoreEditorViewport> {
 
   @override
   Widget build(BuildContext context) {
-    final colorScheme = Theme.of(context).colorScheme;
+    final tokens = context.semanticColors;
     final style = ScoreStyle(
-      inkColor: colorScheme.onSurface,
-      staffLineColor: colorScheme.onSurfaceVariant.withValues(alpha: 0.72),
-      cursorColor: colorScheme.primary.withValues(alpha: 0.16),
-      errorColor: colorScheme.error,
+      inkColor: tokens.notationInk,
+      staffLineColor: tokens.notationStaffLine,
+      cursorColor: tokens.playheadGlow,
+      errorColor: tokens.error,
+      successColor: tokens.success,
       dimmedOpacity: 0.32,
     );
 
-    return Card(
+    return Container(
       key: const ValueKey<String>('editor-score-viewport'),
-      margin: EdgeInsets.zero,
       clipBehavior: Clip.antiAlias,
+      decoration: BoxDecoration(
+        color: tokens.scoreSurface,
+        borderRadius: BorderRadius.circular(AppRadii.card),
+        border: Border.all(color: tokens.borderSubtle.withValues(alpha: 0.32)),
+      ),
       child: GrandStaffScoreView(
         score: _notationScore,
         style: style,

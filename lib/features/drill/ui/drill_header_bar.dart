@@ -1,8 +1,9 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:piano_exercises/features/drill/domain/drill_session.dart';
 import 'package:piano_exercises/features/progression/progression.dart';
+import 'package:piano_exercises/shared/theme/theme.dart';
 
-/// Selectable chips for switching between curriculum Stages 1–4.
+/// Single-row scrollable chips for switching between curriculum Stages 1–4.
 class DrillStageSelector extends StatelessWidget {
   const DrillStageSelector({
     super.key,
@@ -15,30 +16,55 @@ class DrillStageSelector extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final tokens = context.semanticColors;
     return Wrap(
-      spacing: 8,
-      runSpacing: 6,
+      spacing: AppSpacing.sm,
+      runSpacing: AppSpacing.xs + 2,
       children: <Widget>[
         for (final stage in ProgressionCatalog.stages)
-          ChoiceChip(
-            key: ValueKey<String>('drill-stage-chip-${stage.id.number}'),
-            showCheckmark: false,
-            avatar: Icon(
-              progression.isUnlocked(stage.id)
-                  ? Icons.lock_open
-                  : Icons.lock_outline,
-              size: 16,
-            ),
-            label: Text('${stage.id.number}. ${stage.title}'),
-            selected: progression.activeStageId == stage.id,
-            onSelected: (_) => onSelectStage(stage.id),
-          ),
+          _buildStageChip(context, stage, tokens),
       ],
+    );
+  }
+
+  Widget _buildStageChip(
+    BuildContext context,
+    ProgressionStage stage,
+    AppSemanticColors tokens,
+  ) {
+    final isSelected = progression.activeStageId == stage.id;
+    final isUnlocked = progression.isUnlocked(stage.id);
+    return ChoiceChip(
+      key: ValueKey<String>('drill-stage-chip-${stage.id.number}'),
+      showCheckmark: false,
+      visualDensity: VisualDensity.compact,
+      avatar: Icon(
+        isUnlocked ? Icons.lock_open_rounded : Icons.lock_outline_rounded,
+        size: 16,
+        color: isSelected
+            ? tokens.accentPrimary
+            : isUnlocked
+            ? tokens.textMuted
+            : tokens.textMuted.withValues(alpha: 0.55),
+      ),
+      side: BorderSide(
+        color: isSelected
+            ? tokens.accentPrimary.withValues(alpha: 0.65)
+            : tokens.borderSubtle.withValues(alpha: 0.35),
+      ),
+      label: Text(
+        '${stage.id.number}. ${stage.title}',
+        style: Theme.of(context).textTheme.labelMedium?.copyWith(
+          color: isSelected ? tokens.accentPrimary : tokens.textPrimary,
+        ),
+      ),
+      selected: isSelected,
+      onSelected: (_) => onSelectStage(stage.id),
     );
   }
 }
 
-/// Summary strip displaying active stage title and attempt/reaction metrics.
+/// Midnight Conservatory momentum strip showing streak, accuracy ring, and mastery.
 class DrillStatsBar extends StatelessWidget {
   const DrillStatsBar({
     super.key,
@@ -51,67 +77,240 @@ class DrillStatsBar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final tokens = context.semanticColors;
+    final textTheme = Theme.of(context).textTheme;
+    final disableAnimations = MediaQuery.disableAnimationsOf(context);
     final stage = progression.activeStage;
     final stats = progression.statsFor(stage.id);
+    final criteria = progression.criteria;
     final accuracyPct = (stats.accuracy * 100).round();
     final reactionLabel = lastResult != null
         ? '${lastResult!.reactionTimeMs} ms'
         : '—';
+    final isMastered = criteria.isSatisfiedBy(stats);
+    final masteryProgress = (stats.attempts / criteria.minAttempts).clamp(
+      0.0,
+      1.0,
+    );
+    final nextStageNumber = stage.id.number < ProgressionCatalog.stages.length
+        ? stage.id.number + 1
+        : null;
+    final masteryLabel = isMastered
+        ? 'Mastered'
+        : nextStageNumber != null
+        ? '${stats.attempts}/${criteria.minAttempts} to Stage $nextStageNumber'
+        : '${stats.attempts}/${criteria.minAttempts} attempts';
 
-    return Card(
+    return Container(
       key: const ValueKey<String>('drill-stats-bar'),
-      margin: EdgeInsets.zero,
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: <Widget>[
-            Text(
-              'Stage ${stage.id.number}: ${stage.title}',
-              style: Theme.of(context).textTheme.titleSmall,
-            ),
-            const SizedBox(height: 6),
-            Wrap(
-              spacing: 16,
-              runSpacing: 4,
-              children: <Widget>[
-                _MetricItem(label: 'Accuracy', value: '$accuracyPct%'),
-                _MetricItem(label: 'Streak', value: '${stats.currentStreak}'),
-                _MetricItem(label: 'Best', value: '${stats.bestStreak}'),
-                _MetricItem(label: 'Attempts', value: '${stats.attempts}'),
-                _MetricItem(label: 'Reaction', value: reactionLabel),
-              ],
-            ),
-          ],
-        ),
+      padding: const EdgeInsets.symmetric(
+        horizontal: AppSpacing.md,
+        vertical: AppSpacing.sm + 2,
+      ),
+      decoration: BoxDecoration(
+        color: tokens.surface,
+        borderRadius: BorderRadius.circular(AppRadii.card),
+        border: Border.all(color: tokens.borderSubtle.withValues(alpha: 0.35)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: <Widget>[
+          Row(
+            children: <Widget>[
+              Expanded(
+                child: Text(
+                  'Stage ${stage.id.number}: ${stage.title}',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: textTheme.titleMedium?.copyWith(fontSize: 16),
+                ),
+              ),
+              const SizedBox(width: AppSpacing.sm),
+              Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: AppSpacing.sm,
+                  vertical: 3,
+                ),
+                decoration: BoxDecoration(
+                  color: tokens.elevated,
+                  borderRadius: BorderRadius.circular(AppRadii.pill),
+                ),
+                child: Text(
+                  reactionLabel,
+                  style: textTheme.labelSmall?.copyWith(
+                    color: tokens.textMuted,
+                    fontFamily: AppFontFamilies.mono,
+                    fontFamilyFallback: AppFontFamilies.monoFallback,
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: AppSpacing.sm + 2),
+          Row(
+            children: <Widget>[
+              _StreakIndicator(
+                streak: stats.currentStreak,
+                tokens: tokens,
+                glowEnabled: stats.currentStreak >= 3 && !disableAnimations,
+              ),
+              const SizedBox(width: AppSpacing.md),
+              _AccuracyRing(
+                accuracy: stats.accuracy,
+                accuracyPct: accuracyPct,
+                meetsTarget:
+                    stats.attempts > 0 &&
+                    stats.accuracy >= criteria.minAccuracy,
+                tokens: tokens,
+              ),
+              const SizedBox(width: AppSpacing.md),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: <Widget>[
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: <Widget>[
+                        Flexible(
+                          child: Text(
+                            masteryLabel,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: textTheme.labelSmall?.copyWith(
+                              color: isMastered
+                                  ? tokens.success
+                                  : tokens.textPrimary,
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: AppSpacing.xs),
+                        Text(
+                          'Best ${stats.bestStreak}',
+                          style: textTheme.labelSmall?.copyWith(
+                            color: tokens.textMuted,
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: AppSpacing.xs + 2),
+                    ClipRRect(
+                      borderRadius: BorderRadius.circular(AppRadii.pill),
+                      child: LinearProgressIndicator(
+                        value: masteryProgress,
+                        minHeight: 5,
+                        backgroundColor: tokens.elevated,
+                        valueColor: AlwaysStoppedAnimation<Color>(
+                          isMastered ? tokens.success : tokens.accentPrimary,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ],
       ),
     );
   }
 }
 
-class _MetricItem extends StatelessWidget {
-  const _MetricItem({required this.label, required this.value});
+class _StreakIndicator extends StatelessWidget {
+  const _StreakIndicator({
+    required this.streak,
+    required this.tokens,
+    required this.glowEnabled,
+  });
 
-  final String label;
-  final String value;
+  final int streak;
+  final AppSemanticColors tokens;
+  final bool glowEnabled;
 
   @override
   Widget build(BuildContext context) {
-    final textTheme = Theme.of(context).textTheme;
+    final active = streak > 0;
     return Row(
       mainAxisSize: MainAxisSize.min,
       children: <Widget>[
-        Text(
-          '$label: ',
-          style: textTheme.bodySmall?.copyWith(
-            color: Theme.of(context).colorScheme.onSurfaceVariant,
+        Container(
+          decoration: glowEnabled
+              ? BoxDecoration(
+                  shape: BoxShape.circle,
+                  boxShadow: <BoxShadow>[
+                    BoxShadow(
+                      color: tokens.playheadGlow,
+                      blurRadius: 10,
+                      spreadRadius: 1,
+                    ),
+                  ],
+                )
+              : null,
+          child: Icon(
+            Icons.local_fire_department_rounded,
+            size: 20,
+            color: active ? tokens.accentPrimary : tokens.textMuted,
           ),
         ),
+        const SizedBox(width: AppSpacing.xs),
         Text(
-          value,
-          style: textTheme.bodyMedium?.copyWith(fontWeight: FontWeight.w600),
+          '$streak',
+          style: Theme.of(context).textTheme.titleMedium?.copyWith(
+            fontFamily: AppFontFamilies.mono,
+            fontFamilyFallback: AppFontFamilies.monoFallback,
+            fontSize: 17,
+            color: active ? tokens.textPrimary : tokens.textMuted,
+          ),
         ),
       ],
+    );
+  }
+}
+
+class _AccuracyRing extends StatelessWidget {
+  const _AccuracyRing({
+    required this.accuracy,
+    required this.accuracyPct,
+    required this.meetsTarget,
+    required this.tokens,
+  });
+
+  final double accuracy;
+  final int accuracyPct;
+  final bool meetsTarget;
+  final AppSemanticColors tokens;
+
+  @override
+  Widget build(BuildContext context) {
+    final ringColor = meetsTarget ? tokens.success : tokens.accentPrimary;
+    return SizedBox(
+      width: 44,
+      height: 44,
+      child: Stack(
+        alignment: Alignment.center,
+        children: <Widget>[
+          SizedBox.expand(
+            child: CircularProgressIndicator(
+              value: accuracy.clamp(0.0, 1.0),
+              strokeWidth: 3,
+              backgroundColor: tokens.elevated,
+              valueColor: AlwaysStoppedAnimation<Color>(ringColor),
+            ),
+          ),
+          FittedBox(
+            fit: BoxFit.scaleDown,
+            child: Padding(
+              padding: const EdgeInsets.all(AppSpacing.xs),
+              child: Text(
+                '$accuracyPct%',
+                style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                  color: tokens.textPrimary,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+            ),
+          ),
+        ],
+      ),
     );
   }
 }
@@ -125,19 +324,26 @@ class DrillFeedbackBanner extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final (message, icon, bg, fg) = _resolveFeedbackPresentation(theme);
+    final tokens = context.semanticColors;
+    final (message, icon, bg, border, fg) = _resolveFeedbackPresentation(
+      tokens,
+    );
 
     return Container(
       key: const ValueKey<String>('drill-feedback-banner'),
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+      padding: const EdgeInsets.symmetric(
+        horizontal: AppSpacing.md,
+        vertical: AppSpacing.sm + 2,
+      ),
       decoration: BoxDecoration(
         color: bg,
-        borderRadius: BorderRadius.circular(12),
+        borderRadius: BorderRadius.circular(AppRadii.control),
+        border: Border.all(color: border),
       ),
       child: Row(
         children: <Widget>[
-          Icon(icon, color: fg),
-          const SizedBox(width: 8),
+          Icon(icon, color: fg, size: 20),
+          const SizedBox(width: AppSpacing.sm),
           Expanded(
             child: Text(
               message,
@@ -149,43 +355,45 @@ class DrillFeedbackBanner extends StatelessWidget {
     );
   }
 
-  (String, IconData, Color, Color) _resolveFeedbackPresentation(
-    ThemeData theme,
+  (String, IconData, Color, Color, Color) _resolveFeedbackPresentation(
+    AppSemanticColors tokens,
   ) {
-    final colorScheme = theme.colorScheme;
-    final isDark = theme.brightness == Brightness.dark;
     final result = lastResult;
-
     return switch (result?.status) {
       null || DrillFeedbackStatus.idle => (
         'Play the note shown on the grand staff via BLE-MIDI.',
-        Icons.piano,
-        colorScheme.surfaceContainerHighest,
-        colorScheme.onSurfaceVariant,
+        Icons.piano_rounded,
+        tokens.surface,
+        tokens.borderSubtle.withValues(alpha: 0.35),
+        tokens.textMuted,
       ),
       DrillFeedbackStatus.correct when result!.wasCleanFirstTry => (
         'Correct: ${result.targetNote.pitchName} (${result.reactionTimeMs} ms)',
-        Icons.check_circle_outline,
-        isDark ? const Color(0xFF1B4332) : const Color(0xFFDFF4E4),
-        isDark ? const Color(0xFFD8F3DC) : const Color(0xFF14532D),
+        Icons.check_circle_rounded,
+        tokens.success.withValues(alpha: 0.14),
+        tokens.success.withValues(alpha: 0.45),
+        tokens.success,
       ),
       DrillFeedbackStatus.correct => (
         'Cleared ${result!.targetNote.pitchName} — next note ready',
-        Icons.check_circle_outline,
-        colorScheme.secondaryContainer,
-        colorScheme.onSecondaryContainer,
+        Icons.check_circle_outline_rounded,
+        tokens.accentPrimary.withValues(alpha: 0.14),
+        tokens.accentPrimary.withValues(alpha: 0.45),
+        tokens.accentPrimary,
       ),
       DrillFeedbackStatus.wrongSingleNote => (
         'Wrong note (${result!.playedNotes.single.name}) — target held, try again',
-        Icons.error_outline,
-        colorScheme.errorContainer,
-        colorScheme.onErrorContainer,
+        Icons.error_outline_rounded,
+        tokens.error.withValues(alpha: 0.14),
+        tokens.error.withValues(alpha: 0.45),
+        tokens.error,
       ),
       DrillFeedbackStatus.multipleNotesPlayed => (
         'Multiple notes played (${result!.playedNotes.map((n) => n.name).join(', ')}) — play a single key',
         Icons.warning_amber_rounded,
-        colorScheme.errorContainer,
-        colorScheme.onErrorContainer,
+        tokens.error.withValues(alpha: 0.14),
+        tokens.error.withValues(alpha: 0.45),
+        tokens.error,
       ),
     };
   }

@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:piano_exercises/shared/theme/theme.dart';
 
 /// Returns initial [RotatedBox.quarterTurns] when entering fullscreen.
 ///
@@ -140,16 +141,16 @@ class _FullscreenControlsPill extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final colorScheme = Theme.of(context).colorScheme;
+    final tokens = context.semanticColors;
     return Material(
       key: const ValueKey<String>('score_fullscreen_controls'),
-      elevation: 2,
-      color: colorScheme.secondaryContainer.withValues(alpha: 0.92),
+      elevation: 4,
+      color: tokens.surface.withValues(alpha: 0.94),
       shape: StadiumBorder(
-        side: BorderSide(color: colorScheme.onSurface.withValues(alpha: 0.12)),
+        side: BorderSide(color: tokens.borderSubtle.withValues(alpha: 0.42)),
       ),
       child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
+        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
         child: Row(
           mainAxisSize: MainAxisSize.min,
           children: <Widget>[
@@ -160,24 +161,29 @@ class _FullscreenControlsPill extends StatelessWidget {
                 ),
                 tooltip: isPlaying ? 'Stop playback' : 'Play score',
                 visualDensity: VisualDensity.compact,
-                color: colorScheme.onSecondaryContainer,
-                icon: Icon(isPlaying ? Icons.stop : Icons.play_arrow),
+                style: IconButton.styleFrom(
+                  backgroundColor: tokens.accentPrimary,
+                  foregroundColor: tokens.onAccent,
+                ),
+                icon: Icon(
+                  isPlaying ? Icons.stop_rounded : Icons.play_arrow_rounded,
+                ),
                 onPressed: onTogglePlayback,
               ),
             IconButton(
               key: const ValueKey<String>('score_rotate_button'),
               tooltip: 'Rotate 90°',
               visualDensity: VisualDensity.compact,
-              color: colorScheme.onSecondaryContainer,
-              icon: const Icon(Icons.rotate_right),
+              color: tokens.textPrimary,
+              icon: const Icon(Icons.rotate_right_rounded),
               onPressed: onRotateQuarterTurn,
             ),
             IconButton(
               key: const ValueKey<String>('score_exit_fullscreen_button'),
               tooltip: 'Exit fullscreen',
               visualDensity: VisualDensity.compact,
-              color: colorScheme.onSecondaryContainer,
-              icon: const Icon(Icons.fullscreen_exit),
+              color: tokens.textPrimary,
+              icon: const Icon(Icons.fullscreen_exit_rounded),
               onPressed: onExitFullscreen,
             ),
           ],

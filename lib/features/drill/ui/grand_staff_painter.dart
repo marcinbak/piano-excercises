@@ -14,6 +14,7 @@ class GrandStaffPainter extends CustomPainter {
     required this.staffLineColor,
     this.isTargetCorrect = false,
     this.successColor = const Color(0xFF2E7D32),
+    this.hitHaloColor,
   });
 
   static const String _gClefGlyph = '\uE050';
@@ -32,6 +33,7 @@ class GrandStaffPainter extends CustomPainter {
   final Color staffLineColor;
   final bool isTargetCorrect;
   final Color successColor;
+  final Color? hitHaloColor;
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -49,6 +51,7 @@ class GrandStaffPainter extends CustomPainter {
       note: targetNote,
       centerX: layout.targetNoteX,
       color: isTargetCorrect ? successColor : inkColor,
+      haloColor: isTargetCorrect ? hitHaloColor : null,
     );
     _paintWrongNotes(canvas, layout, size);
   }
@@ -136,6 +139,7 @@ class GrandStaffPainter extends CustomPainter {
     required double centerX,
     required Color color,
     double? accidentalCenterX,
+    Color? haloColor,
   }) {
     final minY = layout.staffSpace;
     final maxY = math.max(minY, size.height - layout.staffSpace);
@@ -144,6 +148,19 @@ class GrandStaffPainter extends CustomPainter {
       note.staffPosition.stepsFromBottomLine,
     );
     final noteY = rawY.clamp(minY, maxY);
+
+    if (haloColor != null) {
+      canvas.drawCircle(
+        Offset(centerX, noteY),
+        layout.staffSpace * 1.45,
+        Paint()
+          ..color = haloColor
+          ..maskFilter = MaskFilter.blur(
+            BlurStyle.normal,
+            layout.staffSpace * 0.65,
+          ),
+      );
+    }
 
     _paintLedgerLines(
       canvas,
@@ -239,7 +256,8 @@ class GrandStaffPainter extends CustomPainter {
         oldDelegate.errorColor != errorColor ||
         oldDelegate.staffLineColor != staffLineColor ||
         oldDelegate.isTargetCorrect != isTargetCorrect ||
-        oldDelegate.successColor != successColor;
+        oldDelegate.successColor != successColor ||
+        oldDelegate.hitHaloColor != hitHaloColor;
   }
 }
 

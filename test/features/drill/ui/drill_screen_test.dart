@@ -113,6 +113,10 @@ void main() {
         findsOneWidget,
       );
       expect(
+        find.byKey(const ValueKey<String>('drill-mini-keyboard')),
+        findsOneWidget,
+      );
+      expect(
         find.byKey(const ValueKey<String>('drill-stats-bar')),
         findsOneWidget,
       );
@@ -269,7 +273,7 @@ void main() {
       );
       await tester.pump();
 
-      expect(find.text('Connected (FP-30X)'), findsOneWidget);
+      expect(find.text('FP-30X'), findsOneWidget);
 
       const expectedStages = <(int, String)>[
         (2, 'Stage 2: All Treble & Bass Cs'),

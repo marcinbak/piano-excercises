@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:piano_exercises/features/catalog/catalog.dart';
 import 'package:piano_exercises/features/piece_practice/domain/hand_mode.dart';
+import 'package:piano_exercises/shared/theme/theme.dart';
 
 /// Variant selection binding for [PieceScoreHeaderBar].
 final class PieceScoreVariantControl {
@@ -75,7 +76,7 @@ final class PieceScoreCursorBarData {
   VoidCallback? get onClearLoop => loopControls.onClearLoop;
 }
 
-/// Responsive controls strip for variants, hand dimming, measure loops, and cursor stepping.
+/// Slim top practice bar for artist metadata, variants, hand mode, loop, and measure badge.
 class PieceScoreHeaderBar extends StatelessWidget {
   const PieceScoreHeaderBar({
     super.key,
@@ -95,7 +96,7 @@ class PieceScoreHeaderBar extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final colorScheme = theme.colorScheme;
+    final tokens = context.semanticColors;
     final showVariants = piece.variants.length > 1;
 
     return Column(
@@ -107,16 +108,14 @@ class PieceScoreHeaderBar extends StatelessWidget {
             piece.artist,
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
-            style: theme.textTheme.bodyMedium?.copyWith(
-              color: colorScheme.onSurfaceVariant,
-            ),
+            style: theme.textTheme.bodySmall?.copyWith(color: tokens.textMuted),
           ),
-          const SizedBox(height: 6),
+          const SizedBox(height: AppSpacing.xs + 2),
         ],
         if (showVariants) ...<Widget>[
           Wrap(
-            spacing: 8,
-            runSpacing: 6,
+            spacing: AppSpacing.sm,
+            runSpacing: AppSpacing.xs + 2,
             children: <Widget>[
               for (final variant in piece.variants)
                 ChoiceChip(
@@ -131,37 +130,107 @@ class PieceScoreHeaderBar extends StatelessWidget {
                 ),
             ],
           ),
-          if (cursor != null) const SizedBox(height: 6),
+          if (cursor != null) const SizedBox(height: AppSpacing.xs + 2),
         ],
-        if (cursor != null) _buildPracticeControls(colorScheme, cursor!),
+        if (cursor != null) _buildPracticeControls(tokens, cursor!),
       ],
     );
   }
 
   Widget _buildPracticeControls(
-    ColorScheme colorScheme,
+    AppSemanticColors tokens,
     PieceScoreCursorBarData activeCursor,
   ) {
     return Wrap(
-      spacing: 6,
-      runSpacing: 6,
+      spacing: AppSpacing.sm,
+      runSpacing: AppSpacing.xs + 2,
       crossAxisAlignment: WrapCrossAlignment.center,
       children: <Widget>[
         ?playbackControls,
-        for (final mode in HandMode.values)
-          _HandModeChip(
-            mode: mode,
-            selected: handControl.handMode == mode,
-            onSelect: () => handControl.onSelectHandMode(mode),
+        Container(
+          padding: const EdgeInsets.all(2),
+          decoration: BoxDecoration(
+            color: tokens.surface,
+            borderRadius: BorderRadius.circular(AppRadii.pill),
+            border: Border.all(
+              color: tokens.borderSubtle.withValues(alpha: 0.35),
+            ),
           ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: <Widget>[
+              for (final mode in HandMode.values)
+                _HandModeChip(
+                  mode: mode,
+                  selected: handControl.handMode == mode,
+                  onSelect: () => handControl.onSelectHandMode(mode),
+                ),
+            ],
+          ),
+        ),
+        if (activeCursor.onOpenLoopSheet != null)
+          _LoopChipRow(cursor: activeCursor, tokens: tokens),
         _MeasureBadge(
           measureNumber: activeCursor.measureNumber,
           measureCount: activeCursor.measureCount,
         ),
-        _CursorStepRow(cursor: activeCursor),
-        if (activeCursor.onOpenLoopSheet != null)
-          _LoopChipRow(cursor: activeCursor, colorScheme: colorScheme),
       ],
+    );
+  }
+}
+
+/// Docked Midnight Conservatory bottom transport bar for cursor stepping and playback.
+class PieceScoreTransportDock extends StatelessWidget {
+  const PieceScoreTransportDock({
+    super.key,
+    this.cursor,
+    this.playbackControls,
+    this.isCompact = false,
+  });
+
+  final PieceScoreCursorBarData? cursor;
+  final Widget? playbackControls;
+  final bool isCompact;
+
+  @override
+  Widget build(BuildContext context) {
+    if (cursor == null && playbackControls == null) {
+      return const SizedBox.shrink();
+    }
+    final tokens = context.semanticColors;
+    return Padding(
+      padding: EdgeInsets.fromLTRB(
+        AppSpacing.md,
+        isCompact ? AppSpacing.xs : AppSpacing.sm,
+        AppSpacing.md,
+        isCompact ? AppSpacing.xs : AppSpacing.sm + 2,
+      ),
+      child: Center(
+        child: Container(
+          key: const ValueKey<String>('piece_score_transport_dock'),
+          padding: const EdgeInsets.symmetric(
+            horizontal: AppSpacing.md,
+            vertical: AppSpacing.xs + 2,
+          ),
+          decoration: BoxDecoration(
+            color: tokens.surface,
+            borderRadius: BorderRadius.circular(AppRadii.pill),
+            border: Border.all(
+              color: tokens.borderSubtle.withValues(alpha: 0.38),
+            ),
+          ),
+          child: Wrap(
+            spacing: AppSpacing.sm,
+            runSpacing: AppSpacing.xs,
+            alignment: WrapAlignment.center,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: <Widget>[
+              if (cursor != null) _CursorStepRow(cursor: cursor!),
+              ?playbackControls,
+            ],
+          ),
+        ),
+      ),
     );
   }
 }
@@ -179,15 +248,25 @@ class _HandModeChip extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final icon = _buildIcon();
+    final tokens = context.semanticColors;
+    final icon = _buildIcon(selected ? tokens.accentPrimary : tokens.textMuted);
     return ChoiceChip(
       key: ValueKey<String>('hand_mode_${mode.name}'),
       tooltip: mode.label,
       showCheckmark: false,
       visualDensity: VisualDensity.compact,
       materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+      backgroundColor: Colors.transparent,
+      selectedColor: tokens.accentPrimary.withValues(alpha: 0.18),
+      side: BorderSide.none,
       avatar: selected ? icon : null,
-      label: selected ? Text(mode.shortLabel) : icon,
+      label: selected
+          ? Text(
+              mode.shortLabel,
+              style: Theme.of(context).textTheme.labelMedium
+                  ?.copyWith(color: tokens.accentPrimary),
+            )
+          : icon,
       labelPadding: EdgeInsets.symmetric(horizontal: selected ? 4 : 0),
       padding: EdgeInsets.symmetric(horizontal: selected ? 8 : 6, vertical: 4),
       selected: selected,
@@ -195,21 +274,21 @@ class _HandModeChip extends StatelessWidget {
     );
   }
 
-  Widget _buildIcon() => switch (mode) {
-    HandMode.both => const Icon(Icons.piano, size: 16),
-    HandMode.right => const Icon(Icons.back_hand_outlined, size: 16),
+  Widget _buildIcon(Color color) => switch (mode) {
+    HandMode.both => Icon(Icons.piano_rounded, size: 15, color: color),
+    HandMode.right => Icon(Icons.back_hand_outlined, size: 15, color: color),
     HandMode.left => Transform.flip(
       flipX: true,
-      child: const Icon(Icons.back_hand_outlined, size: 16),
+      child: Icon(Icons.back_hand_outlined, size: 15, color: color),
     ),
   };
 }
 
 class _LoopChipRow extends StatelessWidget {
-  const _LoopChipRow({required this.cursor, required this.colorScheme});
+  const _LoopChipRow({required this.cursor, required this.tokens});
 
   final PieceScoreCursorBarData cursor;
-  final ColorScheme colorScheme;
+  final AppSemanticColors tokens;
 
   @override
   Widget build(BuildContext context) {
@@ -219,13 +298,26 @@ class _LoopChipRow extends StatelessWidget {
       children: <Widget>[
         ActionChip(
           key: const ValueKey<String>('score_loop_button'),
+          visualDensity: VisualDensity.compact,
           avatar: Icon(
-            Icons.repeat,
+            Icons.repeat_rounded,
             size: 16,
-            color: isLoopActive ? colorScheme.onSecondaryContainer : null,
+            color: isLoopActive ? tokens.accentPrimary : tokens.textMuted,
           ),
-          label: Text(cursor.loopLabel ?? 'Loop'),
-          backgroundColor: isLoopActive ? colorScheme.secondaryContainer : null,
+          label: Text(
+            cursor.loopLabel ?? 'Loop',
+            style: Theme.of(context).textTheme.labelMedium?.copyWith(
+              color: isLoopActive ? tokens.accentPrimary : tokens.textPrimary,
+            ),
+          ),
+          backgroundColor: isLoopActive
+              ? tokens.accentPrimary.withValues(alpha: 0.16)
+              : tokens.surface,
+          side: BorderSide(
+            color: isLoopActive
+                ? tokens.accentPrimary.withValues(alpha: 0.5)
+                : tokens.borderSubtle.withValues(alpha: 0.35),
+          ),
           onPressed: cursor.onOpenLoopSheet,
         ),
         if (isLoopActive && cursor.onClearLoop != null)
@@ -233,7 +325,7 @@ class _LoopChipRow extends StatelessWidget {
             key: const ValueKey<String>('score_clear_loop_button'),
             tooltip: 'Clear loop',
             visualDensity: VisualDensity.compact,
-            icon: const Icon(Icons.close, size: 18),
+            icon: Icon(Icons.close_rounded, size: 18, color: tokens.textMuted),
             onPressed: cursor.onClearLoop,
           ),
       ],
@@ -252,19 +344,24 @@ class _MeasureBadge extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final colorScheme = theme.colorScheme;
+    final tokens = context.semanticColors;
     return Container(
       key: const ValueKey<String>('score_measure_indicator'),
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+      padding: const EdgeInsets.symmetric(
+        horizontal: AppSpacing.sm + 2,
+        vertical: AppSpacing.xs + 2,
+      ),
       decoration: BoxDecoration(
-        color: colorScheme.secondaryContainer,
-        borderRadius: BorderRadius.circular(12),
+        color: tokens.elevated,
+        borderRadius: BorderRadius.circular(AppRadii.pill),
+        border: Border.all(color: tokens.borderSubtle.withValues(alpha: 0.3)),
       ),
       child: Text(
         'Measure $measureNumber / $measureCount',
-        style: theme.textTheme.labelLarge?.copyWith(
-          color: colorScheme.onSecondaryContainer,
+        style: Theme.of(context).textTheme.labelMedium?.copyWith(
+          color: tokens.textPrimary,
+          fontFamily: AppFontFamilies.mono,
+          fontFamilyFallback: AppFontFamilies.monoFallback,
         ),
       ),
     );
@@ -278,29 +375,33 @@ class _CursorStepRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final tokens = context.semanticColors;
     return Row(
       mainAxisSize: MainAxisSize.min,
       children: <Widget>[
         IconButton(
+          key: const ValueKey<String>('score_reset_slice'),
+          tooltip: 'Restart',
+          visualDensity: VisualDensity.compact,
+          color: tokens.textPrimary,
+          icon: const Icon(Icons.first_page_rounded),
+          onPressed: cursor.canReset ? cursor.onResetSlice : null,
+        ),
+        IconButton(
           key: const ValueKey<String>('score_prev_slice'),
           tooltip: 'Previous beat',
           visualDensity: VisualDensity.compact,
-          icon: const Icon(Icons.chevron_left),
+          color: tokens.textPrimary,
+          icon: const Icon(Icons.chevron_left_rounded),
           onPressed: cursor.canStepPrev ? cursor.onPrevSlice : null,
         ),
         IconButton(
           key: const ValueKey<String>('score_next_slice'),
           tooltip: 'Next beat',
           visualDensity: VisualDensity.compact,
-          icon: const Icon(Icons.chevron_right),
+          color: tokens.textPrimary,
+          icon: const Icon(Icons.chevron_right_rounded),
           onPressed: cursor.canStepNext ? cursor.onNextSlice : null,
-        ),
-        IconButton(
-          key: const ValueKey<String>('score_reset_slice'),
-          tooltip: 'Restart',
-          visualDensity: VisualDensity.compact,
-          icon: const Icon(Icons.first_page),
-          onPressed: cursor.canReset ? cursor.onResetSlice : null,
         ),
       ],
     );

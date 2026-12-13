@@ -115,11 +115,15 @@ class PieceScoreNormalBody extends StatelessWidget {
             handControl: handControl,
             maxHeaderHeight: maxHeaderHeight,
             cursor: cursor,
-            playbackControls: playbackControls,
           ),
           const Divider(height: 1),
         ],
         Expanded(child: practiceBody),
+        PieceScoreTransportDock(
+          cursor: cursor,
+          playbackControls: playbackControls,
+          isCompact: data.isCompactHeight,
+        ),
       ],
     );
   }

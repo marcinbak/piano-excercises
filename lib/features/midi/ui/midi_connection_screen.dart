@@ -7,6 +7,7 @@ import 'package:piano_exercises/features/midi/domain/midi_repository.dart';
 import 'package:piano_exercises/features/midi/state/midi_providers.dart';
 import 'package:piano_exercises/features/midi/ui/midi_device_tile.dart';
 import 'package:piano_exercises/features/midi/ui/midi_input_check_card.dart';
+import 'package:piano_exercises/shared/theme/theme.dart';
 
 /// Production BLE-MIDI discovery, device pairing, and live input-check screen.
 class MidiConnectionScreen extends ConsumerStatefulWidget {
@@ -34,6 +35,7 @@ class _MidiConnectionScreenState extends ConsumerState<MidiConnectionScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final tokens = context.semanticColors;
     final bluetoothAsync = ref.watch(midiBluetoothStatusProvider);
     final devicesAsync = ref.watch(midiDevicesProvider);
     final scanState = ref.watch(midiScanControllerProvider);
@@ -47,7 +49,7 @@ class _MidiConnectionScreenState extends ConsumerState<MidiConnectionScreen> {
       appBar: AppBar(title: const Text('BLE-MIDI Connection')),
       body: SafeArea(
         child: ListView(
-          padding: const EdgeInsets.all(16),
+          padding: const EdgeInsets.all(AppSpacing.lg),
           children: <Widget>[
             _ControlBar(
               bluetoothStatus: btStatus,
@@ -55,27 +57,42 @@ class _MidiConnectionScreenState extends ConsumerState<MidiConnectionScreen> {
               onStartScan: () => unawaited(controller.startScan()),
               onStopScan: () => unawaited(controller.stopScan()),
             ),
+            if (scanState.isScanning) ...<Widget>[
+              const SizedBox(height: AppSpacing.md),
+              ClipRRect(
+                borderRadius: BorderRadius.circular(AppRadii.pill),
+                child: LinearProgressIndicator(
+                  key: const ValueKey<String>('midi-scan-progress'),
+                  minHeight: 3,
+                  backgroundColor: tokens.elevated,
+                  valueColor: AlwaysStoppedAnimation<Color>(
+                    tokens.accentPrimary,
+                  ),
+                ),
+              ),
+            ],
             if (scanState.errorMessage != null) ...<Widget>[
-              const SizedBox(height: 12),
+              const SizedBox(height: AppSpacing.md),
               _ErrorBanner(
                 message: scanState.errorMessage!,
                 onDismiss: controller.dismissError,
               ),
             ],
-            const SizedBox(height: 16),
+            const SizedBox(height: AppSpacing.lg),
             Text(
               'MIDI Devices',
               style: Theme.of(context).textTheme.titleMedium,
             ),
-            const SizedBox(height: 8),
+            const SizedBox(height: AppSpacing.sm),
             ..._buildDeviceEntries(
+              context: context,
               devicesAsync: devicesAsync,
               connectingDeviceId: scanState.connectingDeviceId,
               onConnect: (device) => unawaited(controller.connect(device)),
               onDisconnect: (device) =>
                   unawaited(controller.disconnect(device)),
             ),
-            const SizedBox(height: 16),
+            const SizedBox(height: AppSpacing.lg),
             MidiInputCheckCard(
               latestEvent: noteLog.isEmpty ? null : noteLog.first.event,
               onClear: ref.read(midiNoteLogProvider.notifier).clear,
@@ -87,34 +104,56 @@ class _MidiConnectionScreenState extends ConsumerState<MidiConnectionScreen> {
   }
 
   List<Widget> _buildDeviceEntries({
+    required BuildContext context,
     required AsyncValue<List<MidiDeviceInfo>> devicesAsync,
     required String? connectingDeviceId,
     required ValueChanged<MidiDeviceInfo> onConnect,
     required ValueChanged<MidiDeviceInfo> onDisconnect,
   }) {
+    final tokens = context.semanticColors;
     return devicesAsync.when(
       loading: () => const <Widget>[
         Padding(
-          padding: EdgeInsets.symmetric(vertical: 24),
+          padding: EdgeInsets.symmetric(vertical: AppSpacing.xxl),
           child: Center(child: CircularProgressIndicator()),
         ),
       ],
       error: (error, _) => <Widget>[
         Padding(
-          padding: const EdgeInsets.symmetric(vertical: 16),
+          padding: const EdgeInsets.symmetric(vertical: AppSpacing.lg),
           child: Center(child: Text('Could not load MIDI devices: $error')),
         ),
       ],
       data: (devices) {
         if (devices.isEmpty) {
-          return const <Widget>[
-            Padding(
-              padding: EdgeInsets.symmetric(vertical: 16),
-              child: Center(
-                child: Text(
-                  'No MIDI devices found.\nTurn on your BLE-MIDI piano and tap Scan.',
-                  textAlign: TextAlign.center,
+          return <Widget>[
+            Container(
+              padding: const EdgeInsets.symmetric(
+                horizontal: AppSpacing.lg,
+                vertical: AppSpacing.xl,
+              ),
+              decoration: BoxDecoration(
+                color: tokens.surface,
+                borderRadius: BorderRadius.circular(AppRadii.card),
+                border: Border.all(
+                  color: tokens.borderSubtle.withValues(alpha: 0.32),
                 ),
+              ),
+              child: Column(
+                children: <Widget>[
+                  Icon(
+                    Icons.bluetooth_searching_rounded,
+                    size: 28,
+                    color: tokens.accentPrimary,
+                  ),
+                  const SizedBox(height: AppSpacing.sm),
+                  Text(
+                    'No MIDI devices found.\nTurn on your BLE-MIDI piano and tap Scan.',
+                    textAlign: TextAlign.center,
+                    style: Theme.of(context).textTheme.bodyMedium
+                        ?.copyWith(color: tokens.textMuted),
+                  ),
+                ],
               ),
             ),
           ];
@@ -149,8 +188,8 @@ class _ControlBar extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Wrap(
-      spacing: 12,
-      runSpacing: 8,
+      spacing: AppSpacing.md,
+      runSpacing: AppSpacing.sm,
       alignment: WrapAlignment.spaceBetween,
       crossAxisAlignment: WrapCrossAlignment.center,
       children: <Widget>[
@@ -158,13 +197,13 @@ class _ControlBar extends StatelessWidget {
         if (isScanning)
           OutlinedButton.icon(
             onPressed: onStopScan,
-            icon: const Icon(Icons.stop),
+            icon: const Icon(Icons.stop_rounded),
             label: const Text('Stop'),
           )
         else
           FilledButton.icon(
             onPressed: onStartScan,
-            icon: const Icon(Icons.bluetooth_searching),
+            icon: const Icon(Icons.bluetooth_searching_rounded),
             label: const Text('Scan'),
           ),
       ],
@@ -179,51 +218,66 @@ class _BluetoothStatusPill extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final colorScheme = Theme.of(context).colorScheme;
-    final (String label, IconData icon, Color bg, Color fg) = switch (status) {
+    final tokens = context.semanticColors;
+    final (
+      String label,
+      IconData icon,
+      Color bg,
+      Color border,
+      Color fg,
+    ) = switch (status) {
       MidiBluetoothStatus.poweredOn => (
         'Bluetooth On',
-        Icons.bluetooth_connected,
-        colorScheme.primaryContainer,
-        colorScheme.onPrimaryContainer,
+        Icons.bluetooth_connected_rounded,
+        tokens.success.withValues(alpha: 0.14),
+        tokens.success.withValues(alpha: 0.45),
+        tokens.success,
       ),
       MidiBluetoothStatus.poweredOff => (
         'Bluetooth Off',
-        Icons.bluetooth_disabled,
-        colorScheme.errorContainer,
-        colorScheme.onErrorContainer,
+        Icons.bluetooth_disabled_rounded,
+        tokens.error.withValues(alpha: 0.14),
+        tokens.error.withValues(alpha: 0.45),
+        tokens.error,
       ),
       MidiBluetoothStatus.unauthorized => (
         'Permission Denied',
-        Icons.lock_outline,
-        colorScheme.errorContainer,
-        colorScheme.onErrorContainer,
+        Icons.lock_outline_rounded,
+        tokens.error.withValues(alpha: 0.14),
+        tokens.error.withValues(alpha: 0.45),
+        tokens.error,
       ),
       MidiBluetoothStatus.unsupported => (
         'BLE Unsupported',
-        Icons.block,
-        colorScheme.surfaceContainerHighest,
-        colorScheme.onSurfaceVariant,
+        Icons.block_rounded,
+        tokens.surface,
+        tokens.borderSubtle.withValues(alpha: 0.35),
+        tokens.textMuted,
       ),
       MidiBluetoothStatus.unknown => (
         'Bluetooth Unknown',
-        Icons.bluetooth,
-        colorScheme.surfaceContainerHighest,
-        colorScheme.onSurfaceVariant,
+        Icons.bluetooth_rounded,
+        tokens.surface,
+        tokens.borderSubtle.withValues(alpha: 0.35),
+        tokens.textMuted,
       ),
     };
 
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+      padding: const EdgeInsets.symmetric(
+        horizontal: AppSpacing.md,
+        vertical: AppSpacing.sm,
+      ),
       decoration: BoxDecoration(
         color: bg,
-        borderRadius: BorderRadius.circular(20),
+        borderRadius: BorderRadius.circular(AppRadii.pill),
+        border: Border.all(color: border),
       ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: <Widget>[
           Icon(icon, size: 18, color: fg),
-          const SizedBox(width: 6),
+          const SizedBox(width: AppSpacing.xs + 2),
           Flexible(
             child: Text(
               label,
@@ -245,29 +299,34 @@ class _ErrorBanner extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final colorScheme = Theme.of(context).colorScheme;
-    return Material(
-      color: colorScheme.errorContainer,
-      borderRadius: BorderRadius.circular(12),
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-        child: Row(
-          children: <Widget>[
-            Icon(Icons.error_outline, color: colorScheme.onErrorContainer),
-            const SizedBox(width: 8),
-            Expanded(
-              child: Text(
-                message,
-                style: TextStyle(color: colorScheme.onErrorContainer),
-              ),
+    final tokens = context.semanticColors;
+    return Container(
+      decoration: BoxDecoration(
+        color: tokens.error.withValues(alpha: 0.14),
+        borderRadius: BorderRadius.circular(AppRadii.control),
+        border: Border.all(color: tokens.error.withValues(alpha: 0.45)),
+      ),
+      padding: const EdgeInsets.symmetric(
+        horizontal: AppSpacing.md,
+        vertical: AppSpacing.sm,
+      ),
+      child: Row(
+        children: <Widget>[
+          Icon(Icons.error_outline_rounded, color: tokens.error, size: 20),
+          const SizedBox(width: AppSpacing.sm),
+          Expanded(
+            child: Text(
+              message,
+              style: Theme.of(context).textTheme.bodyMedium
+                  ?.copyWith(color: tokens.error),
             ),
-            IconButton(
-              onPressed: onDismiss,
-              tooltip: 'Dismiss error',
-              icon: Icon(Icons.close, color: colorScheme.onErrorContainer),
-            ),
-          ],
-        ),
+          ),
+          IconButton(
+            onPressed: onDismiss,
+            tooltip: 'Dismiss error',
+            icon: Icon(Icons.close_rounded, color: tokens.error, size: 18),
+          ),
+        ],
       ),
     );
   }
