@@ -70,6 +70,77 @@ class _FakeMidiRepository implements MidiRepository {
   }
 }
 
+final class _DelayedLookupCatalogRepository implements CatalogRepository {
+  _DelayedLookupCatalogRepository(this._inner);
+
+  final InMemoryCatalogRepository _inner;
+  bool armGateOnNextAttach = false;
+  Completer<void>? getPieceGate;
+
+  @override
+  Future<Piece?> getPieceById(String pieceId) async {
+    final gate = getPieceGate;
+    if (gate != null && !gate.isCompleted) {
+      await gate.future;
+    }
+    return _inner.getPieceById(pieceId);
+  }
+
+  @override
+  Future<List<Piece>> queryPieces([
+    CatalogQuery query = const CatalogQuery(),
+  ]) => _inner.queryPieces(query);
+
+  @override
+  Future<int> countPieces() => _inner.countPieces();
+
+  @override
+  Future<List<Scale>> listAvailableScales() => _inner.listAvailableScales();
+
+  @override
+  Future<Piece> createPiece(Piece piece) => _inner.createPiece(piece);
+
+  @override
+  Future<Piece> attachVariant({
+    required String pieceId,
+    required ScoreVariant variant,
+  }) async {
+    final attached = await _inner.attachVariant(
+      pieceId: pieceId,
+      variant: variant,
+    );
+    if (armGateOnNextAttach) {
+      armGateOnNextAttach = false;
+      getPieceGate = Completer<void>();
+    }
+    return attached;
+  }
+
+  @override
+  Future<Piece> updateVariant(CatalogVariantUpdate update) =>
+      _inner.updateVariant(update);
+
+  @override
+  Future<void> applyBatch(CatalogBatchMutation batch) =>
+      _inner.applyBatch(batch);
+
+  @override
+  Future<Piece?> deleteVariant({
+    required String pieceId,
+    required String variantId,
+  }) => _inner.deleteVariant(pieceId: pieceId, variantId: variantId);
+
+  @override
+  Future<void> deletePiece(String pieceId) => _inner.deletePiece(pieceId);
+
+  @override
+  Future<Set<String>> listStoredRelativePaths() =>
+      _inner.listStoredRelativePaths();
+
+  @override
+  Future<void> close() => _inner.close();
+}
+
 Score _buildDMajorScore() {
   final dMajor = Scale.fromKeySignature(const KeySignature(2));
   return Score(
@@ -345,4 +416,119 @@ void main() {
     expect(parsed.score.slices.first.trebleNotes.single.midiNote.number, 64);
     expect(parsed.score.slices.first.bassNotes.single.midiNote.number, 48);
   });
+
+  testWidgets(
+    'awaits livePieceProvider reload so newly saved variant never flashes to variants.first',
+    (tester) async {
+      final fakeMidi = _FakeMidiRepository();
+      addTearDown(fakeMidi.dispose);
+      final repo = _DelayedLookupCatalogRepository(InMemoryCatalogRepository());
+      final store = InMemoryScoreFileStore();
+      const serializer = MusicXmlScoreSerializer();
+      final score = _buildDMajorScore();
+      final pathOrig = await store.saveScoreBytes(
+        variantId: 'v-orig',
+        format: ScoreFormat.musicXml,
+        bytes: serializer.serialize(score),
+      );
+      final pathAlt = await store.saveScoreBytes(
+        variantId: 'v-alt',
+        format: ScoreFormat.musicXml,
+        bytes: serializer.serialize(score),
+      );
+      final variantOrig = ScoreVariant(
+        id: 'v-orig',
+        pieceId: 'p-ode',
+        difficultyTier: DifficultyTier.advanced,
+        label: 'Original',
+        fileName: 'ode.musicxml',
+        storedRelativePath: pathOrig,
+        importedAtMs: 1000,
+      );
+      final variantAlt = ScoreVariant(
+        id: 'v-alt',
+        pieceId: 'p-ode',
+        difficultyTier: DifficultyTier.intermediate,
+        label: 'Intermediate',
+        fileName: 'ode_alt.musicxml',
+        storedRelativePath: pathAlt,
+        importedAtMs: 2000,
+      );
+      final piece = await repo.createPiece(
+        Piece(
+          id: 'p-ode',
+          title: 'Ode to Joy',
+          artist: 'Beethoven',
+          scale: score.scale,
+          variants: <ScoreVariant>[variantOrig, variantAlt],
+        ),
+      );
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            midiRepositoryProvider.overrideWithValue(fakeMidi),
+            catalogRepositoryProvider.overrideWithValue(repo),
+            scoreFileStoreProvider.overrideWithValue(store),
+            scoreParserProvider.overrideWithValue(const MusicXmlScoreParser()),
+            scoreSerializerProvider.overrideWithValue(
+              const MusicXmlScoreSerializer(),
+            ),
+          ],
+          child: MaterialApp(
+            home: PieceScoreScreen(piece: piece, initialVariant: variantAlt),
+          ),
+        ),
+      );
+      await tester.pump(const Duration(milliseconds: 50));
+      await tester.pumpAndSettle();
+
+      await tester.tap(
+        find.byKey(const ValueKey<String>('piece-score-simplify-button')),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.tap(
+        find.byKey(const ValueKey<String>('simplify-key-natural')),
+      );
+      await tester.pumpAndSettle();
+
+      repo.armGateOnNextAttach = true;
+      await tester.ensureVisible(
+        find.byKey(const ValueKey<String>('simplify-save-variant-button')),
+      );
+      await tester.tap(
+        find.byKey(const ValueKey<String>('simplify-save-variant-button')),
+      );
+
+      for (var i = 0; i < 6; i += 1) {
+        await tester.pump(const Duration(milliseconds: 10));
+      }
+      expect(repo.getPieceGate, isNotNull);
+      expect(repo.getPieceGate!.isCompleted, isFalse);
+      final midReloadOrigChip = tester.widget<ChoiceChip>(
+        find.byKey(const ValueKey<String>('variant_chip_v-orig')),
+      );
+      final midReloadAltChip = tester.widget<ChoiceChip>(
+        find.byKey(const ValueKey<String>('variant_chip_v-alt')),
+      );
+      expect(midReloadOrigChip.selected, isFalse);
+      expect(midReloadAltChip.selected, isTrue);
+
+      repo.getPieceGate!.complete();
+      repo.getPieceGate = null;
+      await tester.pumpAndSettle();
+
+      final updated = await repo.getPieceById(piece.id);
+      expect(updated, isNotNull);
+      expect(updated!.variants.length, 3);
+      final savedVariant = updated.variants.firstWhere(
+        (v) => v.id != 'v-orig' && v.id != 'v-alt',
+      );
+      final savedChip = tester.widget<ChoiceChip>(
+        find.byKey(ValueKey<String>('variant_chip_${savedVariant.id}')),
+      );
+      expect(savedChip.selected, isTrue);
+    },
+  );
 }

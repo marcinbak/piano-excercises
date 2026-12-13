@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:piano_exercises/features/catalog/catalog.dart';
+import 'package:piano_exercises/features/piece_practice/domain/score_simplification.dart';
 import 'package:piano_exercises/shared/music/music.dart';
 import 'package:piano_exercises/shared/theme/theme.dart';
 

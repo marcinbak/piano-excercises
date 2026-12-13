@@ -1,5 +1,5 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:piano_exercises/shared/music/music.dart';
+import 'package:piano_exercises/features/piece_practice/domain/score_simplification.dart';
 
 /// Per-route on-device simplification options for a single [PieceScoreScreen].
 class PracticeSimplificationNotifier

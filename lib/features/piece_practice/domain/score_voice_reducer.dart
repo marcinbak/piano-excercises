@@ -1,8 +1,5 @@
-import 'package:piano_exercises/shared/music/clef.dart';
-import 'package:piano_exercises/shared/music/key_signature.dart';
-import 'package:piano_exercises/shared/music/pitch_class.dart';
-import 'package:piano_exercises/shared/music/score.dart';
-import 'package:piano_exercises/shared/music/score_simplification.dart';
+import 'package:piano_exercises/features/piece_practice/domain/score_simplification.dart';
+import 'package:piano_exercises/shared/music/music.dart';
 
 /// Pure-Dart polyphonic texture reducer preserving melody/bass lines and tie integrity.
 abstract final class ScoreVoiceReducer {
@@ -43,7 +40,12 @@ abstract final class ScoreVoiceReducer {
         activeKey = sourceMeasure.keySignature!;
       }
       reducedMeasures.add(
-        _rebuildMeasure(sourceMeasure, filtered[i], activeKey: activeKey),
+        _rebuildMeasure(
+          sourceMeasure,
+          filtered[i],
+          activeKey: activeKey,
+          mode: mode,
+        ),
       );
     }
 
@@ -97,55 +99,130 @@ abstract final class ScoreVoiceReducer {
     List<_MutableSlice> slices, {
     required bool isTreble,
   }) {
-    // Forward pass: remove orphaned tie stops/continuations whose start was dropped.
-    final activeIncoming = <int>{};
-    for (final slice in slices) {
-      final list = isTreble ? slice.trebleNotes : slice.bassNotes;
-      for (var i = 0; i < list.length; i += 1) {
-        final note = list[i];
-        final midi = note.midiNote.number;
-        var nextTie = note.tie;
-        if (nextTie == TieType.stop && !activeIncoming.contains(midi)) {
-          nextTie = TieType.none;
-        } else if (nextTie == TieType.continueTie &&
-            !activeIncoming.contains(midi)) {
-          nextTie = TieType.start;
-        }
-        if (nextTie != note.tie) {
-          list[i] = _withTie(note, nextTie);
-        }
-        if (nextTie == TieType.start || nextTie == TieType.continueTie) {
-          activeIncoming.add(midi);
-        } else if (nextTie == TieType.stop) {
-          activeIncoming.remove(midi);
-        }
-      }
-    }
+    final sliceStarts = _computeSliceStarts(slices);
+    _sanitizeTiePass(slices, sliceStarts, isTreble: isTreble, forward: true);
+    _sanitizeTiePass(slices, sliceStarts, isTreble: isTreble, forward: false);
+  }
 
-    // Backward pass: remove orphaned tie starts/continuations whose stop was dropped.
-    final expectedOutgoing = <int>{};
-    for (var s = slices.length - 1; s >= 0; s -= 1) {
-      final list = isTreble ? slices[s].trebleNotes : slices[s].bassNotes;
-      for (var i = 0; i < list.length; i += 1) {
-        final note = list[i];
-        final midi = note.midiNote.number;
-        var nextTie = note.tie;
-        if (nextTie == TieType.start && !expectedOutgoing.contains(midi)) {
-          nextTie = TieType.none;
-        } else if (nextTie == TieType.continueTie &&
-            !expectedOutgoing.contains(midi)) {
-          nextTie = TieType.stop;
-        }
-        if (nextTie != note.tie) {
-          list[i] = _withTie(note, nextTie);
-        }
-        if (nextTie == TieType.stop || nextTie == TieType.continueTie) {
-          expectedOutgoing.add(midi);
-        } else if (nextTie == TieType.start) {
-          expectedOutgoing.remove(midi);
-        }
+  static List<RationalBeats> _computeSliceStarts(List<_MutableSlice> slices) {
+    final starts = <RationalBeats>[];
+    var beatCursor = const RationalBeats.zero();
+    for (final slice in slices) {
+      starts.add(beatCursor);
+      beatCursor += slice.source.beatDuration;
+    }
+    return starts;
+  }
+
+  static void _sanitizeTiePass(
+    List<_MutableSlice> slices,
+    List<RationalBeats> sliceStarts, {
+    required bool isTreble,
+    required bool forward,
+  }) {
+    // Track expected tie-boundary beat per MIDI pitch so dropped notes or TieType.none never bridge ties.
+    final pendingByPitch = <int, RationalBeats>{};
+    final step = forward ? 1 : -1;
+    final startIdx = forward ? 0 : slices.length - 1;
+    for (var s = startIdx; s >= 0 && s < slices.length; s += step) {
+      final slice = slices[s];
+      final sliceStart = sliceStarts[s];
+      final source = isTreble
+          ? slice.source.trebleNotes
+          : slice.source.bassNotes;
+      final list = isTreble ? slice.trebleNotes : slice.bassNotes;
+      if (forward) {
+        pendingByPitch.removeWhere(
+          (_, expectedEnd) => expectedEnd < sliceStart,
+        );
+      }
+      _invalidateMissingEndpoints(
+        pendingByPitch,
+        source: source,
+        surviving: list,
+        incoming: forward,
+      );
+      _rewriteSliceTies(
+        list,
+        sliceStart: sliceStart,
+        pendingByPitch: pendingByPitch,
+        forward: forward,
+      );
+      if (forward) {
+        pendingByPitch.removeWhere(
+          (_, expectedEnd) => expectedEnd <= sliceStart,
+        );
       }
     }
+  }
+
+  static void _invalidateMissingEndpoints(
+    Map<int, RationalBeats> pendingByPitch, {
+    required List<ScoreNote> source,
+    required List<ScoreNote> surviving,
+    required bool incoming,
+  }) {
+    for (final srcNote in source) {
+      final midi = srcNote.midiNote.number;
+      if (pendingByPitch.containsKey(midi) &&
+          !_keepsTieEndpoint(surviving, midi, incoming: incoming)) {
+        pendingByPitch.remove(midi);
+      }
+    }
+  }
+
+  static void _rewriteSliceTies(
+    List<ScoreNote> notes, {
+    required RationalBeats sliceStart,
+    required Map<int, RationalBeats> pendingByPitch,
+    required bool forward,
+  }) {
+    final endpointToDrop = forward ? TieType.stop : TieType.start;
+    final fallbackForContinue = forward ? TieType.start : TieType.stop;
+    for (var i = 0; i < notes.length; i += 1) {
+      final note = notes[i];
+      final midi = note.midiNote.number;
+      final expectedEnd = pendingByPitch[midi];
+      final matched = forward
+          ? expectedEnd != null
+          : (expectedEnd != null &&
+                (sliceStart + note.duration.quarterBeats) == expectedEnd);
+      var nextTie = note.tie;
+      if (nextTie == endpointToDrop && !matched) {
+        nextTie = TieType.none;
+      } else if (nextTie == TieType.continueTie && !matched) {
+        nextTie = fallbackForContinue;
+      }
+      if (nextTie != note.tie) {
+        notes[i] = _withTie(note, nextTie);
+      }
+      if (nextTie == fallbackForContinue || nextTie == TieType.continueTie) {
+        pendingByPitch[midi] = forward
+            ? (sliceStart + note.duration.quarterBeats)
+            : sliceStart;
+      } else {
+        pendingByPitch.remove(midi);
+      }
+    }
+  }
+
+  static bool _keepsTieEndpoint(
+    List<ScoreNote> notes,
+    int midi, {
+    required bool incoming,
+  }) {
+    for (final note in notes) {
+      if (note.midiNote.number != midi) {
+        continue;
+      }
+      final matches = incoming
+          ? (note.tie == TieType.stop || note.tie == TieType.continueTie)
+          : (note.tie == TieType.start || note.tie == TieType.continueTie);
+      if (matches) {
+        return true;
+      }
+    }
+    return false;
   }
 
   static ScoreNote _withTie(ScoreNote note, TieType tie) {
@@ -163,6 +240,7 @@ abstract final class ScoreVoiceReducer {
     ScoreMeasure sourceMeasure,
     List<_MutableSlice> mutableSlices, {
     required KeySignature activeKey,
+    required VoiceReductionMode mode,
   }) {
     final activeAlterations = <(Clef, DiatonicNote, int), Accidental>{};
     final rebuiltSlices = <ScoreSlice>[];
@@ -187,7 +265,9 @@ abstract final class ScoreVoiceReducer {
           trebleNotes: treble,
           bassNotes: bass,
           trebleRest: entry.source.trebleRest,
-          bassRest: entry.source.bassRest,
+          bassRest: mode == VoiceReductionMode.melodyOnly
+              ? null
+              : entry.source.bassRest,
         ),
       );
     }

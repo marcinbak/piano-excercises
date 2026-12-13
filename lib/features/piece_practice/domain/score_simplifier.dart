@@ -1,7 +1,7 @@
-import 'package:piano_exercises/shared/music/score.dart';
-import 'package:piano_exercises/shared/music/score_simplification.dart';
-import 'package:piano_exercises/shared/music/score_transposer.dart';
-import 'package:piano_exercises/shared/music/score_voice_reducer.dart';
+import 'package:piano_exercises/features/piece_practice/domain/score_simplification.dart';
+import 'package:piano_exercises/features/piece_practice/domain/score_transposer.dart';
+import 'package:piano_exercises/features/piece_practice/domain/score_voice_reducer.dart';
+import 'package:piano_exercises/shared/music/music.dart';
 
 /// Composes on-device key transposition and polyphonic voice reduction over [Score].
 abstract final class ScoreSimplifier {

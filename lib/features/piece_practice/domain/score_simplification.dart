@@ -1,4 +1,4 @@
-import 'package:piano_exercises/shared/music/score.dart';
+import 'package:piano_exercises/shared/music/music.dart';
 
 /// Key signature adaptation mode for on-device score simplification.
 enum KeySimplificationMode {

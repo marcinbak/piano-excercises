@@ -1,4 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:piano_exercises/features/piece_practice/domain/score_transposer.dart';
 import 'package:piano_exercises/shared/music/music.dart';
 
 ScoreNote _note(

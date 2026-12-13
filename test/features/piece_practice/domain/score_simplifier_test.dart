@@ -1,5 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:piano_exercises/features/catalog/catalog.dart';
+import 'package:piano_exercises/features/piece_practice/domain/score_simplification.dart';
+import 'package:piano_exercises/features/piece_practice/domain/score_simplifier.dart';
 import 'package:piano_exercises/shared/music/music.dart';
 
 void main() {

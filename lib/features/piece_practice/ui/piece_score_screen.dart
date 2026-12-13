@@ -3,6 +3,8 @@ import 'dart:async';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:piano_exercises/features/catalog/catalog.dart';
+import 'package:piano_exercises/features/piece_practice/domain/score_simplification.dart';
+import 'package:piano_exercises/features/piece_practice/domain/score_simplifier.dart';
 import 'package:piano_exercises/features/piece_practice/state/piece_practice_controller.dart';
 import 'package:piano_exercises/features/piece_practice/state/piece_score_providers.dart';
 import 'package:piano_exercises/features/piece_practice/state/piece_simplification_provider.dart';
@@ -410,8 +412,14 @@ class _PieceScoreScreenState extends ConsumerState<PieceScoreScreen> {
           .showSnackBar(SnackBar(content: Text(message)));
       return;
     }
+    final refreshedPiece = await ref.refresh(
+      livePieceProvider(piece.id).future,
+    );
+    if (!mounted) {
+      return;
+    }
     ScoreVariant? saved;
-    for (final candidate in updated.variants) {
+    for (final candidate in (refreshedPiece ?? updated).variants) {
       if (!existingIds.contains(candidate.id)) {
         saved = candidate;
         break;
@@ -420,7 +428,8 @@ class _PieceScoreScreenState extends ConsumerState<PieceScoreScreen> {
     ref.read(scorePlaybackControllerProvider(_playbackId).notifier).stop();
     ref.read(practiceSimplificationProvider(_routeId).notifier).reset();
     if (saved != null) {
-      setState(() => _selectedVariant = saved!);
+      final nextVariant = saved;
+      setState(() => _selectedVariant = nextVariant);
     }
     ScaffoldMessenger.of(context)
         .showSnackBar(SnackBar(content: Text('Saved "$label"')));

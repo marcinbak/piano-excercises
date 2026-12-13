@@ -3,6 +3,11 @@ export 'domain/measure_loop_range.dart' show MeasureLoopRange;
 export 'domain/polyphonic_evaluator.dart'
     show ChordEvaluationResult, ChordEvaluationStatus, PolyphonicEvaluator;
 export 'domain/score_practice_navigator.dart' show ScorePracticeNavigator;
+export 'domain/score_simplification.dart'
+    show KeySimplificationMode, ScoreSimplificationOptions, VoiceReductionMode;
+export 'domain/score_simplifier.dart' show ScoreSimplifier;
+export 'domain/score_transposer.dart' show ScoreTransposer;
+export 'domain/score_voice_reducer.dart' show ScoreVoiceReducer;
 export 'state/piece_practice_controller.dart'
     show
         PiecePracticeController,

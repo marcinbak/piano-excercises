@@ -1,9 +1,4 @@
-import 'package:piano_exercises/shared/music/clef.dart';
-import 'package:piano_exercises/shared/music/key_pitch_speller.dart';
-import 'package:piano_exercises/shared/music/key_signature.dart';
-import 'package:piano_exercises/shared/music/midi_note.dart';
-import 'package:piano_exercises/shared/music/pitch_class.dart';
-import 'package:piano_exercises/shared/music/score.dart';
+import 'package:piano_exercises/shared/music/music.dart';
 
 /// Pure-Dart score transposer targeting natural key signatures (`C Major` / `A Minor`).
 abstract final class ScoreTransposer {
