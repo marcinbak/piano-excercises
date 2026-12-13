@@ -2,9 +2,10 @@ import 'package:material_ui/material_ui.dart';
 import 'package:piano_exercises/features/piece_practice/domain/hand_mode.dart';
 import 'package:piano_exercises/features/piece_practice/ui/score_notation_mapper.dart';
 import 'package:piano_exercises/shared/music/music.dart';
+import 'package:piano_exercises/shared/theme/theme.dart';
 import 'package:smufl_notation/smufl_notation.dart';
 
-/// Material-3 themed grand-staff viewport memoizing [ScoreNotationMapper.mapScore].
+/// Midnight Conservatory grand-staff viewport memoizing [ScoreNotationMapper.mapScore].
 class PieceScoreViewport extends StatefulWidget {
   const PieceScoreViewport({
     super.key,
@@ -48,23 +49,24 @@ class _PieceScoreViewportState extends State<PieceScoreViewport> {
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final colorScheme = theme.colorScheme;
+    final tokens = context.semanticColors;
     final style = ScoreStyle(
-      inkColor: colorScheme.onSurface,
-      staffLineColor: colorScheme.onSurfaceVariant.withValues(alpha: 0.72),
-      cursorColor: colorScheme.primary.withValues(alpha: 0.16),
-      errorColor: colorScheme.error,
-      successColor: theme.brightness == Brightness.dark
-          ? const Color(0xFF66BB6A)
-          : const Color(0xFF2E7D32),
+      inkColor: tokens.notationInk,
+      staffLineColor: tokens.notationStaffLine,
+      cursorColor: tokens.playheadGlow,
+      errorColor: tokens.error,
+      successColor: tokens.success,
       dimmedOpacity: 0.32,
     );
 
-    return Card(
+    return Container(
       key: const ValueKey<String>('piece_score_viewport'),
-      margin: EdgeInsets.zero,
       clipBehavior: Clip.antiAlias,
+      decoration: BoxDecoration(
+        color: tokens.scoreSurface,
+        borderRadius: BorderRadius.circular(AppRadii.card),
+        border: Border.all(color: tokens.borderSubtle.withValues(alpha: 0.32)),
+      ),
       child: GrandStaffScoreView(
         score: _notationScore,
         style: style,

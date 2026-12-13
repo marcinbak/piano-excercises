@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:piano_exercises/app/app_navigation_shell.dart';
+import 'package:piano_exercises/app/theme/app_theme.dart';
 import 'package:piano_exercises/features/catalog/catalog.dart';
 import 'package:piano_exercises/features/midi/midi.dart';
 import 'package:piano_exercises/features/progression/progression.dart';
@@ -142,9 +143,10 @@ class PianoExercisesApp extends StatelessWidget {
   Widget build(BuildContext context) {
     return MaterialApp(
       title: 'Piano Exercises',
-      theme: ThemeData(
-        colorScheme: ColorScheme.fromSeed(seedColor: Colors.indigo),
-      ),
+      debugShowCheckedModeBanner: false,
+      theme: buildMidnightConservatoryLightTheme(),
+      darkTheme: buildMidnightConservatoryDarkTheme(),
+      themeMode: ThemeMode.dark,
       home: home ?? const AppNavigationShell(),
     );
   }

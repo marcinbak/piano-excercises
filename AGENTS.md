@@ -7,6 +7,7 @@
 | Topic | File |
 |---|---|
 | Product specification | [docs/project-spec.md](docs/project-spec.md) |
+| Design system | [docs/DESIGN.md](docs/DESIGN.md) — visual tokens, contrast, typography, and component states |
 | Architecture rules | [docs/architecture.md](docs/architecture.md) — read before adding a module or growing a file past budget |
 | Development workflow | [docs/dev-workflow.md](docs/dev-workflow.md) |
 | Known pitfalls | [docs/pitfalls/](docs/pitfalls/README.md) |

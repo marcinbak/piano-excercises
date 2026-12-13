@@ -3,8 +3,9 @@ import 'package:piano_exercises/features/score_editor/domain/score_draft_models.
 import 'package:piano_exercises/features/score_editor/state/score_editor_controller.dart';
 import 'package:piano_exercises/features/score_editor/state/score_editor_state.dart';
 import 'package:piano_exercises/shared/music/music.dart';
+import 'package:piano_exercises/shared/theme/theme.dart';
 
-/// Compact two-row step-time rhythm and touch pitch editing toolbar.
+/// Compact Midnight Conservatory two-row step-time rhythm and touch pitch toolbar.
 class ScoreEditorToolbar extends StatelessWidget {
   const ScoreEditorToolbar({
     super.key,
@@ -19,20 +20,32 @@ class ScoreEditorToolbar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final verticalPad = isCompact ? 2.0 : 4.0;
-    return Material(
-      color: Theme.of(context).colorScheme.surfaceContainerLow,
+    final tokens = context.semanticColors;
+    final verticalPad = isCompact ? 2.0 : 5.0;
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: tokens.surface,
+        border: Border(
+          top: BorderSide(color: tokens.borderSubtle.withValues(alpha: 0.35)),
+        ),
+      ),
       child: Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: <Widget>[
           Padding(
-            padding: EdgeInsets.symmetric(horizontal: 8, vertical: verticalPad),
+            padding: EdgeInsets.symmetric(
+              horizontal: AppSpacing.sm,
+              vertical: verticalPad,
+            ),
             child: _RhythmToolbarRow(state: state, controller: controller),
           ),
           const Divider(height: 1),
           Padding(
-            padding: EdgeInsets.symmetric(horizontal: 8, vertical: verticalPad),
+            padding: EdgeInsets.symmetric(
+              horizontal: AppSpacing.sm,
+              vertical: verticalPad,
+            ),
             child: _PitchToolbarRow(state: state, controller: controller),
           ),
         ],
@@ -58,6 +71,7 @@ class _RhythmToolbarRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final tokens = context.semanticColors;
     final selectedDur = state.draft.selectedDuration;
     final hasNotes = state.notesAtCursor.isNotEmpty;
     final isTied = state.notesAtCursor.any(
@@ -72,53 +86,51 @@ class _RhythmToolbarRow extends StatelessWidget {
             key: const ValueKey<String>('editor-prev-slice'),
             tooltip: 'Previous beat',
             visualDensity: VisualDensity.compact,
-            icon: const Icon(Icons.chevron_left),
+            icon: const Icon(Icons.chevron_left_rounded),
             onPressed: controller.moveCursorPrev,
           ),
           IconButton(
             key: const ValueKey<String>('editor-next-slice'),
             tooltip: 'Next beat',
             visualDensity: VisualDensity.compact,
-            icon: const Icon(Icons.chevron_right),
+            icon: const Icon(Icons.chevron_right_rounded),
             onPressed: controller.moveCursorNext,
           ),
           for (final (base, label) in _durations) ...<Widget>[
-            const SizedBox(width: 4),
-            ChoiceChip(
+            const SizedBox(width: AppSpacing.xs),
+            _EditorChoiceChip(
               key: ValueKey<String>('editor-duration-${base.name}'),
-              showCheckmark: false,
-              visualDensity: VisualDensity.compact,
-              label: Text(label),
+              label: label,
+              mono: true,
               selected: selectedDur.base == base,
               onSelected: (_) => controller.setBaseDuration(base),
             ),
           ],
-          const SizedBox(width: 4),
-          ChoiceChip(
+          const SizedBox(width: AppSpacing.xs),
+          _EditorChoiceChip(
             key: const ValueKey<String>('editor-dot-toggle'),
-            showCheckmark: false,
-            visualDensity: VisualDensity.compact,
-            label: const Text('.'),
+            label: '.',
+            mono: true,
             selected: selectedDur.dots > 0,
             onSelected: (_) => controller.toggleDot(),
           ),
-          const SizedBox(width: 6),
+          const SizedBox(width: AppSpacing.xs + 2),
           ActionChip(
             key: const ValueKey<String>('editor-insert-rest'),
             visualDensity: VisualDensity.compact,
+            backgroundColor: tokens.elevated,
+            side: BorderSide(color: tokens.borderSubtle.withValues(alpha: 0.3)),
             label: const Text('Rest'),
             onPressed: controller.insertRest,
           ),
-          const SizedBox(width: 4),
-          ChoiceChip(
+          const SizedBox(width: AppSpacing.xs),
+          _EditorChoiceChip(
             key: const ValueKey<String>('editor-tie-toggle'),
-            showCheckmark: false,
-            visualDensity: VisualDensity.compact,
-            label: const Text('Tie'),
+            label: 'Tie',
             selected: isTied,
             onSelected: hasNotes ? (_) => controller.toggleTieAtCursor() : null,
           ),
-          const SizedBox(width: 4),
+          const SizedBox(width: AppSpacing.xs),
           IconButton(
             key: const ValueKey<String>('editor-insert-slice'),
             tooltip: 'Insert gap',
@@ -147,6 +159,7 @@ class _PitchToolbarRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final tokens = context.semanticColors;
     final notes = state.notesAtCursor;
     final hasNotes = notes.isNotEmpty;
     final idx = hasNotes
@@ -164,22 +177,36 @@ class _PitchToolbarRow extends StatelessWidget {
           ActionChip(
             key: const ValueKey<String>('editor-cycle-note'),
             visualDensity: VisualDensity.compact,
+            backgroundColor: tokens.elevated,
+            side: BorderSide(color: tokens.borderSubtle.withValues(alpha: 0.3)),
             label: Text(cycleLabel),
             onPressed: hasNotes ? controller.cycleSelectedNote : null,
           ),
-          const SizedBox(width: 4),
+          const SizedBox(width: AppSpacing.xs),
           ActionChip(
             key: const ValueKey<String>('editor-add-note'),
             visualDensity: VisualDensity.compact,
-            avatar: const Icon(Icons.add, size: 16),
-            label: const Text('Note'),
+            backgroundColor: tokens.accentPrimary.withValues(alpha: 0.16),
+            side: BorderSide(
+              color: tokens.accentPrimary.withValues(alpha: 0.45),
+            ),
+            avatar: Icon(
+              Icons.add_rounded,
+              size: 16,
+              color: tokens.accentPrimary,
+            ),
+            label: Text(
+              'Note',
+              style: Theme.of(context).textTheme.labelMedium
+                  ?.copyWith(color: tokens.accentPrimary),
+            ),
             onPressed: controller.addTouchNote,
           ),
           IconButton(
             key: const ValueKey<String>('editor-pitch-down'),
             tooltip: 'Step pitch down',
             visualDensity: VisualDensity.compact,
-            icon: const Icon(Icons.arrow_downward, size: 20),
+            icon: const Icon(Icons.arrow_downward_rounded, size: 20),
             onPressed: hasNotes
                 ? () => controller.stepSelectedNotePitch(-1)
                 : null,
@@ -188,59 +215,53 @@ class _PitchToolbarRow extends StatelessWidget {
             key: const ValueKey<String>('editor-pitch-up'),
             tooltip: 'Step pitch up',
             visualDensity: VisualDensity.compact,
-            icon: const Icon(Icons.arrow_upward, size: 20),
+            icon: const Icon(Icons.arrow_upward_rounded, size: 20),
             onPressed: hasNotes
                 ? () => controller.stepSelectedNotePitch(1)
                 : null,
           ),
-          ChoiceChip(
+          _EditorChoiceChip(
             key: const ValueKey<String>('editor-accidental-flat'),
-            showCheckmark: false,
-            visualDensity: VisualDensity.compact,
-            label: const Text('b'),
+            label: '♭',
             selected: selectedNote?.explicitAccidental == Accidental.flat,
             onSelected: hasNotes
                 ? (_) => controller.setSelectedNoteAccidental(Accidental.flat)
                 : null,
           ),
-          const SizedBox(width: 4),
-          ChoiceChip(
+          const SizedBox(width: AppSpacing.xs),
+          _EditorChoiceChip(
             key: const ValueKey<String>('editor-accidental-natural'),
-            showCheckmark: false,
-            visualDensity: VisualDensity.compact,
-            label: const Text('♮'),
+            label: '♮',
             selected: selectedNote?.explicitAccidental == Accidental.natural,
             onSelected: hasNotes
                 ? (_) =>
                       controller.setSelectedNoteAccidental(Accidental.natural)
                 : null,
           ),
-          const SizedBox(width: 4),
-          ChoiceChip(
+          const SizedBox(width: AppSpacing.xs),
+          _EditorChoiceChip(
             key: const ValueKey<String>('editor-accidental-sharp'),
-            showCheckmark: false,
-            visualDensity: VisualDensity.compact,
-            label: const Text('#'),
+            label: '♯',
             selected: selectedNote?.explicitAccidental == Accidental.sharp,
             onSelected: hasNotes
                 ? (_) => controller.setSelectedNoteAccidental(Accidental.sharp)
                 : null,
           ),
-          const SizedBox(width: 4),
-          ChoiceChip(
+          const SizedBox(width: AppSpacing.xs),
+          _EditorChoiceChip(
             key: const ValueKey<String>('editor-accidental-key'),
-            showCheckmark: false,
-            visualDensity: VisualDensity.compact,
-            label: const Text('Key'),
+            label: 'Key',
             selected: hasNotes && selectedNote?.explicitAccidental == null,
             onSelected: hasNotes
                 ? (_) => controller.setSelectedNoteAccidental(null)
                 : null,
           ),
-          const SizedBox(width: 4),
+          const SizedBox(width: AppSpacing.xs),
           ActionChip(
             key: const ValueKey<String>('editor-flip-clef'),
             visualDensity: VisualDensity.compact,
+            backgroundColor: tokens.elevated,
+            side: BorderSide(color: tokens.borderSubtle.withValues(alpha: 0.3)),
             label: Text(
               selectedNote == null
                   ? 'Clef'
@@ -252,6 +273,53 @@ class _PitchToolbarRow extends StatelessWidget {
           ),
         ],
       ),
+    );
+  }
+}
+
+class _EditorChoiceChip extends StatelessWidget {
+  const _EditorChoiceChip({
+    super.key,
+    required this.label,
+    required this.selected,
+    required this.onSelected,
+    this.mono = false,
+  });
+
+  final String label;
+  final bool selected;
+  final ValueChanged<bool>? onSelected;
+  final bool mono;
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = context.semanticColors;
+    final isDisabled = onSelected == null;
+    final labelColor = isDisabled
+        ? tokens.textPrimary.withValues(alpha: 0.38)
+        : (selected ? tokens.accentPrimary : tokens.textPrimary);
+    return ChoiceChip(
+      showCheckmark: false,
+      visualDensity: VisualDensity.compact,
+      backgroundColor: tokens.elevated,
+      selectedColor: tokens.accentPrimary.withValues(alpha: 0.18),
+      side: BorderSide(
+        color: isDisabled
+            ? tokens.borderSubtle.withValues(alpha: 0.18)
+            : (selected
+                  ? tokens.accentPrimary.withValues(alpha: 0.6)
+                  : tokens.borderSubtle.withValues(alpha: 0.3)),
+      ),
+      label: Text(
+        label,
+        style: Theme.of(context).textTheme.labelMedium?.copyWith(
+          color: labelColor,
+          fontFamily: mono ? AppFontFamilies.mono : null,
+          fontFamilyFallback: mono ? AppFontFamilies.monoFallback : null,
+        ),
+      ),
+      selected: selected,
+      onSelected: onSelected,
     );
   }
 }

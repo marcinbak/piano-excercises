@@ -1,8 +1,9 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:piano_exercises/features/drill/ui/grand_staff_painter.dart';
 import 'package:piano_exercises/shared/music/music.dart';
+import 'package:piano_exercises/shared/theme/theme.dart';
 
-/// Card wrapping the responsive [GrandStaffPainter] canvas.
+/// Hero grand-staff container with warm Midnight Conservatory spotlight framing.
 class GrandStaffCard extends StatelessWidget {
   const GrandStaffCard({
     super.key,
@@ -17,31 +18,49 @@ class GrandStaffCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final colorScheme = theme.colorScheme;
-    final successColor = theme.brightness == Brightness.dark
-        ? const Color(0xFF66BB6A)
-        : const Color(0xFF2E7D32);
+    final tokens = context.semanticColors;
+    final disableAnimations = MediaQuery.disableAnimationsOf(context);
 
-    return Card(
+    final spotlightCenter = Color.alphaBlend(
+      isTargetCorrect
+          ? tokens.hitHaloGlow.withValues(alpha: 0.22)
+          : tokens.spotlightGlow,
+      tokens.scoreSurface,
+    );
+
+    return Container(
       key: const ValueKey<String>('grand-staff-card'),
-      elevation: 1,
+      decoration: BoxDecoration(
+        color: tokens.scoreSurface,
+        borderRadius: BorderRadius.circular(AppRadii.card),
+        border: Border.all(
+          color: isTargetCorrect
+              ? tokens.success.withValues(alpha: 0.45)
+              : tokens.borderSubtle.withValues(alpha: 0.35),
+        ),
+        gradient: disableAnimations
+            ? null
+            : RadialGradient(
+                center: Alignment.center,
+                radius: 0.9,
+                colors: <Color>[spotlightCenter, tokens.scoreSurface],
+              ),
+      ),
       child: Semantics(
         label: 'Grand staff displaying target note',
         child: Padding(
-          padding: const EdgeInsets.all(12),
+          padding: const EdgeInsets.all(AppSpacing.md),
           child: SizedBox.expand(
             child: CustomPaint(
               painter: GrandStaffPainter(
                 targetNote: targetNote,
                 wrongPlayedNotes: wrongPlayedNotes,
-                inkColor: colorScheme.onSurface,
-                errorColor: colorScheme.error,
-                staffLineColor: colorScheme.onSurfaceVariant.withValues(
-                  alpha: 0.72,
-                ),
+                inkColor: tokens.notationInk,
+                errorColor: tokens.error,
+                staffLineColor: tokens.notationStaffLine,
                 isTargetCorrect: isTargetCorrect,
-                successColor: successColor,
+                successColor: tokens.success,
+                hitHaloColor: disableAnimations ? null : tokens.hitHaloGlow,
               ),
             ),
           ),

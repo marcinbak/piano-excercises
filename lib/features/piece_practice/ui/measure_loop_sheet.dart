@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:piano_exercises/features/piece_practice/domain/measure_loop_range.dart';
 import 'package:piano_exercises/shared/music/music.dart';
+import 'package:piano_exercises/shared/theme/theme.dart';
 
 /// User choice returned by [MeasureLoopSheet.show].
 sealed class MeasureLoopSheetResult {
@@ -93,21 +94,73 @@ class _MeasureLoopSheetState extends State<MeasureLoopSheet> {
     final measureCount = widget.measures.length;
     final hasMeasures = measureCount > 0;
     final theme = Theme.of(context);
+    final tokens = context.semanticColors;
 
     return SafeArea(
       child: SingleChildScrollView(
         padding: EdgeInsets.fromLTRB(
-          20,
-          16,
-          20,
-          16 + MediaQuery.viewInsetsOf(context).bottom,
+          AppSpacing.xl,
+          AppSpacing.md,
+          AppSpacing.xl,
+          AppSpacing.lg + MediaQuery.viewInsetsOf(context).bottom,
         ),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: <Widget>[
-            Text('Measure Loop', style: theme.textTheme.titleMedium),
-            const SizedBox(height: 12),
+            Center(
+              child: Container(
+                width: 36,
+                height: 4,
+                margin: const EdgeInsets.only(bottom: AppSpacing.md),
+                decoration: BoxDecoration(
+                  color: tokens.borderSubtle.withValues(alpha: 0.45),
+                  borderRadius: BorderRadius.circular(AppRadii.pill),
+                ),
+              ),
+            ),
+            Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: <Widget>[
+                Text('Measure Loop', style: theme.textTheme.titleMedium),
+                if (hasMeasures)
+                  Text(
+                    'M.${_displayNumber(_startIndex)} – M.${_displayNumber(_endIndex)}',
+                    style: theme.textTheme.labelLarge?.copyWith(
+                      color: tokens.accentPrimary,
+                      fontFamily: AppFontFamilies.mono,
+                      fontFamilyFallback: AppFontFamilies.monoFallback,
+                    ),
+                  ),
+              ],
+            ),
+            if (measureCount > 1) ...<Widget>[
+              const SizedBox(height: AppSpacing.sm),
+              RangeSlider(
+                key: const ValueKey<String>('loop_range_slider'),
+                values: RangeValues(
+                  _startIndex.toDouble(),
+                  _endIndex.toDouble(),
+                ),
+                min: 0,
+                max: (measureCount - 1).toDouble(),
+                divisions: measureCount - 1,
+                activeColor: tokens.accentPrimary,
+                inactiveColor: tokens.elevated,
+                labels: RangeLabels(
+                  'M.${_displayNumber(_startIndex)}',
+                  'M.${_displayNumber(_endIndex)}',
+                ),
+                onChanged: (values) => setState(() {
+                  _startIndex = values.start.round().clamp(0, measureCount - 1);
+                  _endIndex = values.end.round().clamp(
+                    _startIndex,
+                    measureCount - 1,
+                  );
+                }),
+              ),
+            ] else
+              const SizedBox(height: AppSpacing.md),
             _MeasureBoundRow(
               label: 'Start',
               measureLabel: 'M.${_displayNumber(_startIndex)}',
@@ -124,7 +177,7 @@ class _MeasureLoopSheetState extends State<MeasureLoopSheet> {
                     })
                   : null,
             ),
-            const SizedBox(height: 8),
+            const SizedBox(height: AppSpacing.sm),
             _MeasureBoundRow(
               label: 'End',
               measureLabel: 'M.${_displayNumber(_endIndex)}',
@@ -141,10 +194,10 @@ class _MeasureLoopSheetState extends State<MeasureLoopSheet> {
                   ? () => setState(() => _endIndex += 1)
                   : null,
             ),
-            const SizedBox(height: 16),
+            const SizedBox(height: AppSpacing.lg),
             Wrap(
-              spacing: 12,
-              runSpacing: 8,
+              spacing: AppSpacing.md,
+              runSpacing: AppSpacing.sm,
               alignment: WrapAlignment.end,
               children: <Widget>[
                 OutlinedButton(
@@ -196,6 +249,7 @@ class _MeasureBoundRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final tokens = context.semanticColors;
     return Row(
       children: <Widget>[
         Expanded(child: Text(label, style: theme.textTheme.bodyLarge)),
@@ -203,21 +257,25 @@ class _MeasureBoundRow extends StatelessWidget {
           key: ValueKey<String>('${keyPrefix}_dec'),
           tooltip: 'Decrease $label measure',
           onPressed: onDecrement,
-          icon: const Icon(Icons.remove_circle_outline),
+          icon: const Icon(Icons.remove_circle_outline_rounded),
         ),
         SizedBox(
           width: 64,
           child: Text(
             measureLabel,
             textAlign: TextAlign.center,
-            style: theme.textTheme.titleSmall,
+            style: theme.textTheme.labelLarge?.copyWith(
+              color: tokens.textPrimary,
+              fontFamily: AppFontFamilies.mono,
+              fontFamilyFallback: AppFontFamilies.monoFallback,
+            ),
           ),
         ),
         IconButton(
           key: ValueKey<String>('${keyPrefix}_inc'),
           tooltip: 'Increase $label measure',
           onPressed: onIncrement,
-          icon: const Icon(Icons.add_circle_outline),
+          icon: const Icon(Icons.add_circle_outline_rounded),
         ),
       ],
     );

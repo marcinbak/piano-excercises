@@ -70,29 +70,39 @@ class _AppNavigationShellState extends ConsumerState<AppNavigationShell> {
         if (constraints.maxWidth < 600) {
           return Scaffold(
             body: content,
-            bottomNavigationBar: NavigationBar(
-              selectedIndex: _selectedTab.index,
-              onDestinationSelected: _selectTab,
-              destinations: const <NavigationDestination>[
-                NavigationDestination(
-                  key: ValueKey<String>('shell_nav_drill'),
-                  icon: Icon(Icons.music_note_outlined),
-                  selectedIcon: Icon(Icons.music_note),
-                  label: 'Drill',
+            bottomNavigationBar: DecoratedBox(
+              position: DecorationPosition.foreground,
+              decoration: BoxDecoration(
+                border: Border(
+                  top: BorderSide(
+                    color: Theme.of(context).colorScheme.outlineVariant,
+                  ),
                 ),
-                NavigationDestination(
-                  key: ValueKey<String>('shell_nav_catalog'),
-                  icon: Icon(Icons.library_music_outlined),
-                  selectedIcon: Icon(Icons.library_music),
-                  label: 'Catalog',
-                ),
-                NavigationDestination(
-                  key: ValueKey<String>('shell_nav_compose'),
-                  icon: Icon(Icons.edit_note_outlined),
-                  selectedIcon: Icon(Icons.edit_note),
-                  label: 'Compose',
-                ),
-              ],
+              ),
+              child: NavigationBar(
+                selectedIndex: _selectedTab.index,
+                onDestinationSelected: _selectTab,
+                destinations: const <NavigationDestination>[
+                  NavigationDestination(
+                    key: ValueKey<String>('shell_nav_drill'),
+                    icon: Icon(Icons.music_note_outlined),
+                    selectedIcon: Icon(Icons.music_note),
+                    label: 'Drill',
+                  ),
+                  NavigationDestination(
+                    key: ValueKey<String>('shell_nav_catalog'),
+                    icon: Icon(Icons.library_music_outlined),
+                    selectedIcon: Icon(Icons.library_music),
+                    label: 'Catalog',
+                  ),
+                  NavigationDestination(
+                    key: ValueKey<String>('shell_nav_compose'),
+                    icon: Icon(Icons.edit_note_outlined),
+                    selectedIcon: Icon(Icons.edit_note),
+                    label: 'Compose',
+                  ),
+                ],
+              ),
             ),
           );
         }

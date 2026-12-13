@@ -1,7 +1,8 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:piano_exercises/features/catalog/domain/piece.dart';
+import 'package:piano_exercises/shared/theme/theme.dart';
 
-/// Displays a [Piece] card with metadata, actions, and attached [ScoreVariant]s.
+/// Displays a Midnight Conservatory [Piece] repertoire card with attached [ScoreVariant]s.
 class PieceCatalogCard extends StatelessWidget {
   const PieceCatalogCard({
     super.key,
@@ -23,85 +24,120 @@ class PieceCatalogCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final colorScheme = theme.colorScheme;
+    final tokens = context.semanticColors;
 
-    return Card(
+    return Container(
       key: ValueKey<String>('piece-card-${piece.id}'),
-      margin: const EdgeInsets.only(bottom: 12),
+      margin: const EdgeInsets.only(bottom: AppSpacing.md),
       clipBehavior: Clip.antiAlias,
-      child: InkWell(
-        onTap: onSelectVariant == null
-            ? null
-            : () => onSelectVariant!(piece, piece.variants.first),
-        child: Padding(
-          padding: const EdgeInsets.all(14),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: <Widget>[
-              Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: <Widget>[
-                  Expanded(
+      decoration: BoxDecoration(
+        color: tokens.surface,
+        borderRadius: BorderRadius.circular(AppRadii.card),
+        border: Border.all(color: tokens.borderSubtle.withValues(alpha: 0.35)),
+      ),
+      child: Material(
+        color: Colors.transparent,
+        child: InkWell(
+          onTap: onSelectVariant == null
+              ? null
+              : () => onSelectVariant!(piece, piece.variants.first),
+          child: IntrinsicHeight(
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: <Widget>[
+                Container(
+                  width: 3,
+                  color: tokens.accentPrimary.withValues(alpha: 0.75),
+                ),
+                Expanded(
+                  child: Padding(
+                    padding: const EdgeInsets.all(AppSpacing.md + 2),
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: <Widget>[
-                        Text(piece.title, style: theme.textTheme.titleMedium),
-                        if (piece.artist.isNotEmpty) ...<Widget>[
-                          const SizedBox(height: 2),
-                          Text(
-                            piece.artist,
-                            style: theme.textTheme.bodyMedium?.copyWith(
-                              color: colorScheme.onSurfaceVariant,
+                        Row(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: <Widget>[
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: <Widget>[
+                                  Text(
+                                    piece.title,
+                                    style: theme.textTheme.titleMedium,
+                                  ),
+                                  if (piece.artist.isNotEmpty) ...<Widget>[
+                                    const SizedBox(height: 2),
+                                    Text(
+                                      piece.artist,
+                                      style: theme.textTheme.bodySmall
+                                          ?.copyWith(color: tokens.textMuted),
+                                    ),
+                                  ],
+                                ],
+                              ),
                             ),
+                            IconButton(
+                              key: ValueKey<String>(
+                                'piece-attach-variant-button-${piece.id}',
+                              ),
+                              tooltip: 'Attach arrangement',
+                              visualDensity: VisualDensity.compact,
+                              color: tokens.textMuted,
+                              icon: const Icon(
+                                Icons.add_circle_outline_rounded,
+                                size: 20,
+                              ),
+                              onPressed: onAttachVariant,
+                            ),
+                            IconButton(
+                              key: ValueKey<String>(
+                                'piece-delete-button-${piece.id}',
+                              ),
+                              tooltip: 'Delete piece',
+                              visualDensity: VisualDensity.compact,
+                              color: tokens.textMuted,
+                              icon: const Icon(
+                                Icons.delete_outline_rounded,
+                                size: 20,
+                              ),
+                              onPressed: onDeletePiece,
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: AppSpacing.sm),
+                        Wrap(
+                          spacing: AppSpacing.xs + 2,
+                          runSpacing: AppSpacing.xs + 2,
+                          children: <Widget>[
+                            _MetaTag(label: piece.scale.label, highlight: true),
+                            _MetaTag(label: piece.difficultySummary),
+                            _MetaTag(
+                              label: piece.variants.length == 1
+                                  ? '1 arrangement'
+                                  : '${piece.variants.length} arrangements',
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: AppSpacing.sm + 2),
+                        for (final variant in piece.variants)
+                          _VariantRow(
+                            pieceId: piece.id,
+                            variant: variant,
+                            onOpen: onSelectVariant == null
+                                ? null
+                                : () => onSelectVariant!(piece, variant),
+                            onEdit: onEditVariant == null
+                                ? null
+                                : () => onEditVariant!(piece, variant),
+                            onDelete: () => onDeleteVariant(variant),
                           ),
-                        ],
                       ],
                     ),
                   ),
-                  IconButton(
-                    key: ValueKey<String>(
-                      'piece-attach-variant-button-${piece.id}',
-                    ),
-                    tooltip: 'Attach arrangement',
-                    icon: const Icon(Icons.add_circle_outline),
-                    onPressed: onAttachVariant,
-                  ),
-                  IconButton(
-                    key: ValueKey<String>('piece-delete-button-${piece.id}'),
-                    tooltip: 'Delete piece',
-                    icon: const Icon(Icons.delete_outline),
-                    onPressed: onDeletePiece,
-                  ),
-                ],
-              ),
-              const SizedBox(height: 8),
-              Wrap(
-                spacing: 8,
-                runSpacing: 6,
-                children: <Widget>[
-                  _MetaTag(label: piece.scale.label),
-                  _MetaTag(label: piece.difficultySummary),
-                  _MetaTag(
-                    label: piece.variants.length == 1
-                        ? '1 arrangement'
-                        : '${piece.variants.length} arrangements',
-                  ),
-                ],
-              ),
-              const SizedBox(height: 10),
-              for (final variant in piece.variants)
-                _VariantRow(
-                  pieceId: piece.id,
-                  variant: variant,
-                  onOpen: onSelectVariant == null
-                      ? null
-                      : () => onSelectVariant!(piece, variant),
-                  onEdit: onEditVariant == null
-                      ? null
-                      : () => onEditVariant!(piece, variant),
-                  onDelete: () => onDeleteVariant(variant),
                 ),
-            ],
+              ],
+            ),
           ),
         ),
       ),
@@ -110,23 +146,35 @@ class PieceCatalogCard extends StatelessWidget {
 }
 
 class _MetaTag extends StatelessWidget {
-  const _MetaTag({required this.label});
+  const _MetaTag({required this.label, this.highlight = false});
 
   final String label;
+  final bool highlight;
 
   @override
   Widget build(BuildContext context) {
-    final colorScheme = Theme.of(context).colorScheme;
+    final tokens = context.semanticColors;
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+      padding: const EdgeInsets.symmetric(
+        horizontal: AppSpacing.sm + 2,
+        vertical: 3,
+      ),
       decoration: BoxDecoration(
-        color: colorScheme.secondaryContainer,
-        borderRadius: BorderRadius.circular(12),
+        color: highlight
+            ? tokens.accentPrimary.withValues(alpha: 0.14)
+            : tokens.elevated,
+        borderRadius: BorderRadius.circular(AppRadii.pill),
+        border: Border.all(
+          color: highlight
+              ? tokens.accentPrimary.withValues(alpha: 0.4)
+              : tokens.borderSubtle.withValues(alpha: 0.25),
+        ),
       ),
       child: Text(
         label,
-        style: Theme.of(context).textTheme.labelMedium
-            ?.copyWith(color: colorScheme.onSecondaryContainer),
+        style: Theme.of(context).textTheme.labelSmall?.copyWith(
+          color: highlight ? tokens.accentPrimary : tokens.textMuted,
+        ),
       ),
     );
   }
@@ -150,28 +198,45 @@ class _VariantRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final colorScheme = theme.colorScheme;
+    final tokens = context.semanticColors;
     return Container(
       key: ValueKey<String>('piece-variant-badge-$pieceId-${variant.id}'),
-      margin: const EdgeInsets.only(top: 6),
+      margin: const EdgeInsets.only(top: AppSpacing.xs + 2),
       decoration: BoxDecoration(
-        color: colorScheme.surfaceContainerHighest,
-        borderRadius: BorderRadius.circular(10),
+        color: tokens.elevated,
+        borderRadius: BorderRadius.circular(AppRadii.control),
+        border: Border.all(color: tokens.borderSubtle.withValues(alpha: 0.25)),
       ),
       child: Row(
         children: <Widget>[
           Expanded(
             child: InkWell(
               key: ValueKey<String>('open_variant_${variant.id}'),
-              borderRadius: BorderRadius.circular(10),
+              borderRadius: BorderRadius.circular(AppRadii.control),
               onTap: onOpen,
               child: Padding(
                 padding: const EdgeInsets.symmetric(
-                  horizontal: 10,
-                  vertical: 6,
+                  horizontal: AppSpacing.sm + 2,
+                  vertical: AppSpacing.sm,
                 ),
                 child: Row(
                   children: <Widget>[
+                    if (onOpen != null) ...<Widget>[
+                      Container(
+                        width: 26,
+                        height: 26,
+                        decoration: BoxDecoration(
+                          color: tokens.accentPrimary.withValues(alpha: 0.16),
+                          shape: BoxShape.circle,
+                        ),
+                        child: Icon(
+                          Icons.play_arrow_rounded,
+                          size: 16,
+                          color: tokens.accentPrimary,
+                        ),
+                      ),
+                      const SizedBox(width: AppSpacing.sm),
+                    ],
                     Expanded(
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
@@ -184,18 +249,12 @@ class _VariantRow extends StatelessWidget {
                             variant.fileName,
                             overflow: TextOverflow.ellipsis,
                             style: theme.textTheme.bodySmall?.copyWith(
-                              color: colorScheme.onSurfaceVariant,
+                              color: tokens.textMuted,
                             ),
                           ),
                         ],
                       ),
                     ),
-                    if (onOpen != null)
-                      Icon(
-                        Icons.chevron_right,
-                        size: 18,
-                        color: colorScheme.onSurfaceVariant,
-                      ),
                   ],
                 ),
               ),
@@ -206,6 +265,7 @@ class _VariantRow extends StatelessWidget {
               key: ValueKey<String>('variant-edit-button-${variant.id}'),
               tooltip: 'Edit arrangement',
               visualDensity: VisualDensity.compact,
+              color: tokens.textMuted,
               icon: const Icon(Icons.edit_outlined, size: 18),
               onPressed: onEdit,
             ),
@@ -213,7 +273,8 @@ class _VariantRow extends StatelessWidget {
             key: ValueKey<String>('variant-delete-button-${variant.id}'),
             tooltip: 'Remove arrangement',
             visualDensity: VisualDensity.compact,
-            icon: const Icon(Icons.close, size: 18),
+            color: tokens.textMuted,
+            icon: const Icon(Icons.close_rounded, size: 18),
             onPressed: onDelete,
           ),
         ],
