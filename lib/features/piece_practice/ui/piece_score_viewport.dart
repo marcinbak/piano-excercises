@@ -14,6 +14,8 @@ class PieceScoreViewport extends StatefulWidget {
     this.matchedSliceIndex,
     this.handMode = HandMode.both,
     this.wrongNoteOverlays = const <WrongNoteOverlay>[],
+    this.sliceHitGrades = const <int, SliceHitGrade>{},
+    this.countInBeatLabel,
     this.onSliceTapped,
     this.controller,
   });
@@ -23,6 +25,8 @@ class PieceScoreViewport extends StatefulWidget {
   final int? matchedSliceIndex;
   final HandMode handMode;
   final List<WrongNoteOverlay> wrongNoteOverlays;
+  final Map<int, SliceHitGrade> sliceHitGrades;
+  final String? countInBeatLabel;
   final ValueChanged<int>? onSliceTapped;
   final ScrollController? controller;
 
@@ -55,6 +59,7 @@ class _PieceScoreViewportState extends State<PieceScoreViewport> {
       staffLineColor: tokens.notationStaffLine,
       cursorColor: tokens.playheadGlow,
       errorColor: tokens.error,
+      warningColor: tokens.warning,
       successColor: tokens.success,
       dimmedOpacity: 0.32,
     );
@@ -67,15 +72,52 @@ class _PieceScoreViewportState extends State<PieceScoreViewport> {
         borderRadius: BorderRadius.circular(AppRadii.card),
         border: Border.all(color: tokens.borderSubtle.withValues(alpha: 0.32)),
       ),
-      child: GrandStaffScoreView(
-        score: _notationScore,
-        style: style,
-        activeSliceIndex: widget.activeSliceIndex,
-        matchedSliceIndex: widget.matchedSliceIndex,
-        activeHand: ScoreNotationMapper.mapHandMode(widget.handMode),
-        wrongNoteOverlays: widget.wrongNoteOverlays,
-        onSliceTapped: widget.onSliceTapped,
-        controller: widget.controller,
+      child: Stack(
+        fit: StackFit.expand,
+        children: <Widget>[
+          GrandStaffScoreView(
+            score: _notationScore,
+            style: style,
+            activeSliceIndex: widget.activeSliceIndex,
+            matchedSliceIndex: widget.matchedSliceIndex,
+            activeHand: ScoreNotationMapper.mapHandMode(widget.handMode),
+            wrongNoteOverlays: widget.wrongNoteOverlays,
+            sliceHitGrades: widget.sliceHitGrades,
+            onSliceTapped: widget.onSliceTapped,
+            controller: widget.controller,
+          ),
+          if (widget.countInBeatLabel != null)
+            Positioned(
+              top: AppSpacing.sm,
+              left: 0,
+              right: 0,
+              child: IgnorePointer(
+                child: Center(
+                  child: Container(
+                    key: const ValueKey<String>('viewport_count_in_badge'),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: AppSpacing.md,
+                      vertical: AppSpacing.xs + 2,
+                    ),
+                    decoration: BoxDecoration(
+                      color: tokens.surface.withValues(alpha: 0.94),
+                      borderRadius: BorderRadius.circular(AppRadii.pill),
+                      border: Border.all(color: tokens.accentPrimary),
+                    ),
+                    child: Text(
+                      widget.countInBeatLabel!,
+                      style: Theme.of(context).textTheme.labelLarge?.copyWith(
+                        color: tokens.accentPrimary,
+                        fontFeatures: const <FontFeature>[
+                          FontFeature.tabularFigures(),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+        ],
       ),
     );
   }

@@ -103,6 +103,7 @@ class PieceScoreNormalBody extends StatelessWidget {
     required this.cursor,
     required this.practiceBody,
     this.playbackControls,
+    this.tempoControls,
   });
 
   final PiecePracticeScreenData data;
@@ -111,6 +112,7 @@ class PieceScoreNormalBody extends StatelessWidget {
   final PieceScoreCursorBarData? cursor;
   final Widget practiceBody;
   final Widget? playbackControls;
+  final Widget? tempoControls;
 
   @override
   Widget build(BuildContext context) {
@@ -131,6 +133,7 @@ class PieceScoreNormalBody extends StatelessWidget {
             handControl: handControl,
             maxHeaderHeight: maxHeaderHeight,
             cursor: cursor,
+            tempoControls: tempoControls,
           ),
           const Divider(height: 1),
         ],
@@ -155,6 +158,7 @@ class PieceScoreHeaderStrip extends StatelessWidget {
     required this.maxHeaderHeight,
     this.cursor,
     this.playbackControls,
+    this.tempoControls,
   });
 
   final PiecePracticeScreenData data;
@@ -163,6 +167,7 @@ class PieceScoreHeaderStrip extends StatelessWidget {
   final double maxHeaderHeight;
   final PieceScoreCursorBarData? cursor;
   final Widget? playbackControls;
+  final Widget? tempoControls;
 
   @override
   Widget build(BuildContext context) {
@@ -181,6 +186,7 @@ class PieceScoreHeaderStrip extends StatelessWidget {
           handControl: handControl,
           cursor: cursor,
           playbackControls: playbackControls,
+          tempoControls: tempoControls,
         ),
       ),
     );

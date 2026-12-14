@@ -140,10 +140,24 @@ SectionMasteryRecord mergeMonotonicMastery(
     bestAccuracy: math.max(previous.bestAccuracy, incoming.bestAccuracy),
     bestStallCount: nextStall,
     attemptsCount: math.max(previous.attemptsCount, incoming.attemptsCount),
-    bestTempoSpeedPercent:
-        incoming.bestTempoSpeedPercent ?? previous.bestTempoSpeedPercent,
-    bestTimingAccuracy:
-        incoming.bestTimingAccuracy ?? previous.bestTimingAccuracy,
+    bestTempoSpeedPercent: switch ((
+      previous.bestTempoSpeedPercent,
+      incoming.bestTempoSpeedPercent,
+    )) {
+      (final int a, final int b) => math.max(a, b),
+      (final int a, null) => a,
+      (null, final int b) => b,
+      (null, null) => null,
+    },
+    bestTimingAccuracy: switch ((
+      previous.bestTimingAccuracy,
+      incoming.bestTimingAccuracy,
+    )) {
+      (final double a, final double b) => math.max(a, b),
+      (final double a, null) => a,
+      (null, final double b) => b,
+      (null, null) => null,
+    },
     updatedAtMs: incoming.updatedAtMs,
   );
 }

@@ -1,6 +1,7 @@
 import 'package:piano_exercises/features/catalog/catalog.dart';
 import 'package:piano_exercises/features/piece_learning/domain/adaptive_coach.dart';
 import 'package:piano_exercises/features/piece_learning/domain/learning_models.dart';
+import 'package:piano_exercises/features/piece_learning/domain/tempo_ramp_coach.dart';
 import 'package:piano_exercises/features/piece_practice/piece_practice.dart';
 import 'package:piano_exercises/shared/music/music.dart';
 
@@ -37,6 +38,12 @@ final class LearningSessionState {
     this.canSwitchHands = false,
     this.activeScore,
     this.practiceKey,
+    this.tempoKey,
+    this.activeMode = LearningMode.wait,
+    this.tempoTolerance = TimingTolerancePreset.standard,
+    this.tempoSpeedPercent = 100,
+    this.tempoMastered = false,
+    this.consecutiveTempoFailures = 0,
     this.isLoading = true,
     this.loadError,
     this.isMidiDisconnected = false,
@@ -62,6 +69,12 @@ final class LearningSessionState {
   final bool canSwitchHands;
   final Score? activeScore;
   final PracticeSessionKey? practiceKey;
+  final TempoSessionKey? tempoKey;
+  final LearningMode activeMode;
+  final TimingTolerancePreset tempoTolerance;
+  final int tempoSpeedPercent;
+  final bool tempoMastered;
+  final int consecutiveTempoFailures;
   final bool isLoading;
   final Object? loadError;
   final bool isMidiDisconnected;
@@ -70,6 +83,10 @@ final class LearningSessionState {
   final int stallsCount;
   final int expectedSlicesCount;
   final CoachEvaluationResult? pendingCoachResult;
+
+  bool get showWaitModeFallback =>
+      activeMode == LearningMode.tempo &&
+      consecutiveTempoFailures >= TempoRampCoach.maxConsecutiveFailures;
 
   LearningSessionState copyWith({
     Piece? piece,
@@ -83,6 +100,12 @@ final class LearningSessionState {
     bool? canSwitchHands,
     Score? activeScore,
     PracticeSessionKey? practiceKey,
+    TempoSessionKey? tempoKey,
+    LearningMode? activeMode,
+    TimingTolerancePreset? tempoTolerance,
+    int? tempoSpeedPercent,
+    bool? tempoMastered,
+    int? consecutiveTempoFailures,
     bool? isLoading,
     Object? loadError,
     bool clearLoadError = false,
@@ -106,6 +129,13 @@ final class LearningSessionState {
       canSwitchHands: canSwitchHands ?? this.canSwitchHands,
       activeScore: activeScore ?? this.activeScore,
       practiceKey: practiceKey ?? this.practiceKey,
+      tempoKey: tempoKey ?? this.tempoKey,
+      activeMode: activeMode ?? this.activeMode,
+      tempoTolerance: tempoTolerance ?? this.tempoTolerance,
+      tempoSpeedPercent: tempoSpeedPercent ?? this.tempoSpeedPercent,
+      tempoMastered: tempoMastered ?? this.tempoMastered,
+      consecutiveTempoFailures:
+          consecutiveTempoFailures ?? this.consecutiveTempoFailures,
       isLoading: isLoading ?? this.isLoading,
       loadError: clearLoadError ? null : (loadError ?? this.loadError),
       isMidiDisconnected: isMidiDisconnected ?? this.isMidiDisconnected,

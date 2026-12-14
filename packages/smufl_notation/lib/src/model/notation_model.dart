@@ -23,6 +23,9 @@ enum NotationHandFilter {
   };
 }
 
+/// Onset timing accuracy grade rendered on a slice during Tempo-Mode practice.
+enum SliceHitGrade { onTime, offBeat, missed }
+
 /// Chromatic alteration glyph and semitone offset (`-2..+2`).
 enum SmuflAccidental {
   doubleFlat(semitoneDelta: -2, glyph: SmuflGlyphs.accidentalDoubleFlat),

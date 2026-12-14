@@ -1,11 +1,17 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:piano_exercises/features/piece_learning/domain/adaptive_coach.dart';
 import 'package:piano_exercises/features/piece_learning/domain/learning_models.dart';
+import 'package:piano_exercises/features/piece_learning/domain/tempo_ramp_coach.dart';
 import 'package:piano_exercises/features/piece_learning/ui/learn_progress_beads.dart';
 import 'package:piano_exercises/shared/theme/theme.dart';
 
 /// User selection returned when closing [LearningCoachSheet].
-enum LearningCoachActionKind { applyPrimary, isolateHand, retryCurrent }
+enum LearningCoachActionKind {
+  applyPrimary,
+  isolateHand,
+  fallbackToWaitMode,
+  retryCurrent,
+}
 
 /// Result payload emitted by [LearningCoachSheet].
 final class LearningCoachSheetAction {
@@ -39,9 +45,15 @@ class LearningCoachSheet extends StatelessWidget {
     final tokens = context.semanticColors;
     final textTheme = Theme.of(context).textTheme;
     final summary = result.summary;
-    final accuracyPct = (summary.accuracy * 100).round();
+    final tempo = result.tempoDetails;
+    final accuracyPct = tempo != null
+        ? (tempo.summary.timingAccuracy * 100).round()
+        : (summary.accuracy * 100).round();
     final isPositive = result.actionKind != CoachActionKind.practiceWeakSection;
-    final statusColor = result.sectionJustMastered || result.stageCompleted
+    final statusColor =
+        (tempo?.tempoMastered ?? false) ||
+            result.sectionJustMastered ||
+            result.stageCompleted
         ? tokens.success
         : (isPositive ? tokens.accentPrimary : tokens.warning);
 
@@ -123,47 +135,55 @@ class LearningCoachSheet extends StatelessWidget {
                             color: tokens.borderSubtle.withValues(alpha: 0.32),
                           ),
                         ),
-                        child: Wrap(
-                          spacing: AppSpacing.lg,
-                          runSpacing: AppSpacing.sm,
-                          alignment: WrapAlignment.spaceAround,
-                          children: <Widget>[
-                            _MetricCell(
-                              label: 'Accuracy',
-                              value: '$accuracyPct%',
-                              color: summary.accuracy >= 0.9
-                                  ? tokens.success
-                                  : tokens.warning,
-                            ),
-                            _MetricCell(
-                              label: 'Stalls (>1.5s)',
-                              value: '${summary.stallsCount}',
-                              color: summary.stallsCount <= 1
-                                  ? tokens.textPrimary
-                                  : tokens.warning,
-                            ),
-                            Column(
-                              mainAxisSize: MainAxisSize.min,
-                              children: <Widget>[
-                                Text(
-                                  'Clean Streak',
-                                  style: textTheme.labelSmall?.copyWith(
-                                    color: tokens.textMuted,
+                        child: tempo == null
+                            ? Wrap(
+                                spacing: AppSpacing.lg,
+                                runSpacing: AppSpacing.sm,
+                                alignment: WrapAlignment.spaceAround,
+                                children: <Widget>[
+                                  _MetricCell(
+                                    label: 'Accuracy',
+                                    value: '$accuracyPct%',
+                                    color: summary.accuracy >= 0.9
+                                        ? tokens.success
+                                        : tokens.warning,
                                   ),
-                                ),
-                                const SizedBox(height: 6),
-                                LearnProgressBeads(
-                                  completedCount:
-                                      result.updatedMastery.cleanPassStreak,
-                                  totalCount: AdaptiveCoach.requiredCleanPasses,
-                                  isMastered: result.updatedMastery.isMastered,
-                                  beadSize: 12,
-                                  spacing: 8,
-                                ),
-                              ],
-                            ),
-                          ],
-                        ),
+                                  _MetricCell(
+                                    label: 'Stalls (>1.5s)',
+                                    value: '${summary.stallsCount}',
+                                    color: summary.stallsCount <= 1
+                                        ? tokens.textPrimary
+                                        : tokens.warning,
+                                  ),
+                                  Column(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: <Widget>[
+                                      Text(
+                                        'Clean Streak',
+                                        style: textTheme.labelSmall?.copyWith(
+                                          color: tokens.textMuted,
+                                        ),
+                                      ),
+                                      const SizedBox(height: 6),
+                                      LearnProgressBeads(
+                                        completedCount: result
+                                            .updatedMastery
+                                            .cleanPassStreak,
+                                        totalCount:
+                                            AdaptiveCoach.requiredCleanPasses,
+                                        isMastered:
+                                            result.updatedMastery.isMastered,
+                                        beadSize: 12,
+                                        spacing: 8,
+                                      ),
+                                    ],
+                                  ),
+                                ],
+                              )
+                            : _TempoMetricsBlock(
+                                tempo: tempo,
+                                timingPct: accuracyPct,
+                              ),
                       ),
                       if (result.rankedWeaknesses.isNotEmpty) ...<Widget>[
                         const SizedBox(height: AppSpacing.md),
@@ -206,6 +226,22 @@ class LearningCoachSheet extends StatelessWidget {
                               ],
                             ),
                           ),
+                      ],
+                      if (tempo != null &&
+                          tempo.offerWaitModeFallback) ...<Widget>[
+                        const SizedBox(height: AppSpacing.md),
+                        OutlinedButton.icon(
+                          key: const ValueKey<String>(
+                            'coach_wait_mode_fallback_button',
+                          ),
+                          onPressed: () => Navigator.of(context).pop(
+                            const LearningCoachSheetAction(
+                              LearningCoachActionKind.fallbackToWaitMode,
+                            ),
+                          ),
+                          icon: const Icon(Icons.slow_motion_video_rounded),
+                          label: const Text('Switch to Wait Mode'),
+                        ),
                       ],
                       if (result.suggestedHandScope
                           case final hand?) ...<Widget>[
@@ -253,6 +289,98 @@ class LearningCoachSheet extends StatelessWidget {
           ),
         ),
       ),
+    );
+  }
+}
+
+class _TempoMetricsBlock extends StatelessWidget {
+  const _TempoMetricsBlock({required this.tempo, required this.timingPct});
+
+  final TempoCoachDetails tempo;
+  final int timingPct;
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = context.semanticColors;
+    final textTheme = Theme.of(context).textTheme;
+    final sum = tempo.summary;
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: <Widget>[
+        Wrap(
+          spacing: AppSpacing.lg,
+          runSpacing: AppSpacing.sm,
+          alignment: WrapAlignment.spaceAround,
+          children: <Widget>[
+            _MetricCell(
+              label: 'Timing (${sum.speedPercent}%)',
+              value: '$timingPct%',
+              color: sum.isCleanTempoPass ? tokens.success : tokens.warning,
+            ),
+            _MetricCell(
+              label: 'On Time',
+              value: '${sum.onTimeCount}',
+              color: tokens.success,
+            ),
+            _MetricCell(
+              label: 'Off Beat',
+              value: '${sum.offBeatCount}',
+              color: sum.offBeatCount == 0
+                  ? tokens.textPrimary
+                  : tokens.warning,
+            ),
+            _MetricCell(
+              label: 'Missed',
+              value: '${sum.missedCount}',
+              color: sum.missedCount == 0 ? tokens.textPrimary : tokens.error,
+            ),
+          ],
+        ),
+        const SizedBox(height: AppSpacing.sm),
+        Wrap(
+          key: const ValueKey<String>('coach_tempo_ramp_progress'),
+          spacing: AppSpacing.xs + 2,
+          runSpacing: AppSpacing.xs,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          children: <Widget>[
+            Text(
+              'Speed Ramp:',
+              style: textTheme.labelSmall?.copyWith(color: tokens.textMuted),
+            ),
+            for (final step in tempo.rampSteps)
+              Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: AppSpacing.sm,
+                  vertical: 2,
+                ),
+                decoration: BoxDecoration(
+                  color: step == tempo.nextSpeedPercent
+                      ? tokens.accentPrimary.withValues(alpha: 0.18)
+                      : tokens.surface,
+                  borderRadius: BorderRadius.circular(AppRadii.pill),
+                  border: Border.all(
+                    color: step == tempo.nextSpeedPercent
+                        ? tokens.accentPrimary
+                        : tokens.borderSubtle.withValues(alpha: 0.35),
+                  ),
+                ),
+                child: Text(
+                  '$step%',
+                  style: textTheme.labelSmall?.copyWith(
+                    color: step == tempo.nextSpeedPercent
+                        ? tokens.accentPrimary
+                        : tokens.textMuted,
+                    fontFeatures: const <FontFeature>[
+                      FontFeature.tabularFigures(),
+                    ],
+                  ),
+                ),
+              ),
+            if (tempo.tempoMastered)
+              Icon(Icons.verified_rounded, size: 16, color: tokens.success),
+          ],
+        ),
+      ],
     );
   }
 }

@@ -7,12 +7,14 @@ import 'package:piano_exercises/features/piece_practice/domain/score_simplificat
 import 'package:piano_exercises/features/piece_practice/domain/score_simplifier.dart';
 import 'package:piano_exercises/features/piece_practice/state/piece_score_providers.dart';
 import 'package:piano_exercises/features/piece_practice/state/piece_simplification_provider.dart';
+import 'package:piano_exercises/features/piece_practice/state/tempo_practice_controller.dart';
 import 'package:piano_exercises/features/piece_practice/ui/piece_practice_body.dart';
 import 'package:piano_exercises/features/piece_practice/ui/piece_score_fullscreen_view.dart';
 import 'package:piano_exercises/features/piece_practice/ui/piece_score_header_bar.dart';
 import 'package:piano_exercises/features/piece_practice/ui/piece_score_header_strip.dart';
 import 'package:piano_exercises/features/piece_practice/ui/piece_score_playback_controls.dart';
 import 'package:piano_exercises/features/piece_practice/ui/piece_score_sheet_actions.dart';
+import 'package:piano_exercises/features/piece_practice/ui/tempo_mode_controls.dart';
 import 'package:piano_exercises/features/score_playback/score_playback.dart';
 import 'package:piano_exercises/shared/music/music.dart';
 import 'package:smufl_notation/smufl_notation.dart';
@@ -86,11 +88,6 @@ class _PieceScoreScreenState extends ConsumerState<PieceScoreScreen> {
 
   @override
   Widget build(BuildContext context) {
-    listenPieceScorePlaybackSync(
-      ref,
-      routeId: _routeId,
-      playbackId: _playbackId,
-    );
     final effectivePiece =
         ref.watch(livePieceProvider(widget.piece.id)).value ?? widget.piece;
     final activeVariant = matchPieceScoreVariant(
@@ -125,6 +122,18 @@ class _PieceScoreScreenState extends ConsumerState<PieceScoreScreen> {
       loadedScore: loadedScore,
       routeId: _routeId,
     );
+    final tempo = watchTempoPracticeSession(
+      ref,
+      activeVariant: activeVariant,
+      loadedScore: loadedScore,
+      routeId: _routeId,
+    );
+    listenPieceScorePlaybackSync(
+      ref,
+      routeId: _routeId,
+      playbackId: _playbackId,
+      tempoKey: tempo.key,
+    );
     final playbackState = ref.watch(
       scorePlaybackControllerProvider(_playbackId),
     );
@@ -139,6 +148,8 @@ class _PieceScoreScreenState extends ConsumerState<PieceScoreScreen> {
       playbackState: playbackState,
       playbackController: playbackController,
     );
+    final tempoState = tempo.state;
+    final tempoController = tempo.controller;
     final practiceBody = PiecePracticeBody(
       asyncScore: asyncScore,
       handMode: session.handMode,
@@ -150,6 +161,15 @@ class _PieceScoreScreenState extends ConsumerState<PieceScoreScreen> {
         playbackSliceIndex: playback?.playbackSliceIndex,
         onStopPlayback: playbackController.stop,
         staticWrongOverlays: widget.wrongNoteOverlays,
+        isTempoMode: tempoState?.isEnabled ?? false,
+        tempoActiveSliceIndex: tempoState?.activeSliceIndex,
+        sliceHitGrades: tempoState?.sliceHitGrades ?? const {},
+        tempoWrongSliceIndex: tempoState?.wrongOverlaySliceIndex,
+        tempoWrongPlayedNotes: tempoState?.wrongPlayedNotes ?? const [],
+        countInBeatLabel: tempoState?.countInBeatLabel,
+        tempoCompleted: tempoState?.isCompleted ?? false,
+        tempoSummaryText: _formatTempoSummary(tempoState),
+        onRestartTempo: tempoController?.startRun,
       ),
     );
 
@@ -242,29 +262,61 @@ class _PieceScoreScreenState extends ConsumerState<PieceScoreScreen> {
                             .setMode(mode);
                       },
                     ),
-                    cursor: buildPieceScoreCursorOrNull(
-                      loadedScore: loadedScore,
-                      handMode: session.handMode,
-                      sessionState: session.state,
-                      controller: session.controller,
-                      onStopPlayback: playbackController.stop,
-                      onOpenLoopSheet:
-                          (loadedScore == null ||
-                              loadedScore.measures.isEmpty ||
-                              session.state == null ||
-                              session.controller == null)
-                          ? null
-                          : () => unawaited(
-                              _sheetActions.openLoopSheet(
-                                context: context,
-                                ref: ref,
-                                score: loadedScore,
-                                sessionState: session.state!,
-                                controller: session.controller!,
-                                isMounted: () => mounted,
+                    cursor: adaptCursorForTempoMode(
+                      base: buildPieceScoreCursorOrNull(
+                        loadedScore: loadedScore,
+                        handMode: session.handMode,
+                        sessionState: session.state,
+                        controller: session.controller,
+                        onStopPlayback: playbackController.stop,
+                        onOpenLoopSheet:
+                            (loadedScore == null ||
+                                loadedScore.measures.isEmpty ||
+                                session.state == null ||
+                                session.controller == null)
+                            ? null
+                            : () => unawaited(
+                                _sheetActions.openLoopSheet(
+                                  context: context,
+                                  ref: ref,
+                                  score: loadedScore,
+                                  sessionState: session.state!,
+                                  controller: session.controller!,
+                                  tempoController: tempoController,
+                                  isMounted: () => mounted,
+                                ),
                               ),
-                            ),
+                      ),
+                      tempoState: tempoState,
+                      tempoController: tempoController,
+                      waitController: session.controller,
                     ),
+                    tempoControls:
+                        (tempoState == null || tempoController == null)
+                        ? null
+                        : TempoModeControls(
+                            isTempoMode: tempoState.isEnabled,
+                            tolerance: tempoState.tolerance,
+                            speedPercent: tempoState.speedPercent,
+                            countInBeatLabel: tempoState.countInBeatLabel,
+                            effectiveBpm: tempoState.effectiveBpm,
+                            isPaused: tempoState.isPaused,
+                            isCompact: isCompactHeight,
+                            onModeChanged: (enabled) {
+                              playbackController.stop();
+                              if (enabled) {
+                                tempoController.configure(
+                                  loopRange: session.state?.loopRange,
+                                  updateLoopRange: true,
+                                );
+                              }
+                              tempoController.setEnabled(enabled);
+                            },
+                            onToleranceChanged: tempoController.setTolerance,
+                            onSpeedPercentChanged:
+                                tempoController.setSpeedPercent,
+                            onRestartTempo: tempoController.startRun,
+                          ),
                     playbackControls: playback == null
                         ? null
                         : ScorePlaybackControls(
@@ -305,5 +357,15 @@ class _PieceScoreScreenState extends ConsumerState<PieceScoreScreen> {
       ref.read(practiceSimplificationProvider(_routeId).notifier).reset();
       setState(() => _selectedVariant = variant);
     }
+  }
+
+  static String? _formatTempoSummary(TempoPracticeState? state) {
+    final summary = state?.lastSummary;
+    if (summary == null) {
+      return null;
+    }
+    return '${summary.onTimeCount} on time \u00b7 '
+        '${summary.offBeatCount} off beat \u00b7 '
+        '${summary.missedCount} missed';
   }
 }

@@ -12,6 +12,7 @@ final class ScoreStyle {
     this.staffLineColor = const Color(0xFF5C6470),
     this.cursorColor = const Color(0x241E64D8),
     this.errorColor = const Color(0xFFD32F2F),
+    this.warningColor = const Color(0xFFF59E0B),
     this.successColor = const Color(0xFF2E7D32),
     this.dimmedOpacity = 0.28,
     this.fontFamily = 'Bravura',
@@ -25,6 +26,7 @@ final class ScoreStyle {
   final Color staffLineColor;
   final Color cursorColor;
   final Color errorColor;
+  final Color warningColor;
   final Color successColor;
   final double dimmedOpacity;
   final String fontFamily;
@@ -41,6 +43,7 @@ final class ScoreStyle {
     Color? staffLineColor,
     Color? cursorColor,
     Color? errorColor,
+    Color? warningColor,
     Color? successColor,
     double? dimmedOpacity,
     String? fontFamily,
@@ -55,6 +58,7 @@ final class ScoreStyle {
       staffLineColor: staffLineColor ?? this.staffLineColor,
       cursorColor: cursorColor ?? this.cursorColor,
       errorColor: errorColor ?? this.errorColor,
+      warningColor: warningColor ?? this.warningColor,
       successColor: successColor ?? this.successColor,
       dimmedOpacity: dimmedOpacity ?? this.dimmedOpacity,
       fontFamily: fontFamily ?? this.fontFamily,
@@ -73,6 +77,7 @@ final class ScoreStyle {
             other.staffLineColor == staffLineColor &&
             other.cursorColor == cursorColor &&
             other.errorColor == errorColor &&
+            other.warningColor == warningColor &&
             other.successColor == successColor &&
             other.dimmedOpacity == dimmedOpacity &&
             other.fontFamily == fontFamily &&
@@ -88,6 +93,7 @@ final class ScoreStyle {
     staffLineColor,
     cursorColor,
     errorColor,
+    warningColor,
     successColor,
     dimmedOpacity,
     fontFamily,

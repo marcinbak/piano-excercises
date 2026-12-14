@@ -7,6 +7,7 @@ import 'package:piano_exercises/features/piece_practice/state/piece_practice_con
 import 'package:piano_exercises/features/piece_practice/state/piece_score_providers.dart';
 import 'package:piano_exercises/features/piece_practice/state/piece_simplification_provider.dart';
 import 'package:piano_exercises/features/piece_practice/state/practice_session_state.dart';
+import 'package:piano_exercises/features/piece_practice/state/tempo_practice_controller.dart';
 import 'package:piano_exercises/features/piece_practice/ui/piece_score_playback_controls.dart';
 import 'package:piano_exercises/features/piece_practice/ui/piece_simplify_sheet.dart';
 import 'package:piano_exercises/features/score_playback/score_playback.dart';
@@ -55,6 +56,7 @@ final class PieceScoreSheetActions {
     required Score score,
     required PracticeSessionState sessionState,
     required PiecePracticeController controller,
+    TempoPracticeController? tempoController,
     required bool Function() isMounted,
   }) async {
     if (_isOpeningLoopSheet) {
@@ -67,6 +69,7 @@ final class PieceScoreSheetActions {
         score: score,
         sessionState: sessionState,
         controller: controller,
+        tempoController: tempoController,
         onBeforeModal: () => pauseBeforeModal(ref),
         onAfterModal: () => restoreAfterModal(ref, isMounted: isMounted()),
       );

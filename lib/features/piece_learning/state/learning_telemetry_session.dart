@@ -1,4 +1,5 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:piano_exercises/features/midi/midi.dart';
 import 'package:piano_exercises/features/piece_learning/domain/learning_models.dart';
 import 'package:piano_exercises/features/piece_learning/domain/wait_mode_telemetry.dart';
 import 'package:piano_exercises/features/piece_learning/state/learning_stage_mapper.dart';
@@ -39,6 +40,58 @@ final class LearningTelemetrySession {
 
   void syncTelemetryPaused(Ref ref) {
     telemetry.setPaused(isTelemetryPaused(ref), nowMs: practiceClockMs());
+  }
+
+  /// Records one Wait-Mode evaluation event and returns whether scope completed immediately.
+  bool recordWaitModeEvent(
+    Ref ref,
+    PracticeEvaluationEvent event, {
+    required PracticeSessionKey practiceKey,
+  }) {
+    if (awaitingInitialInput) {
+      awaitingInitialInput = false;
+      telemetry.setPaused(isTelemetryPaused(ref), nowMs: event.timestampMs);
+    }
+    telemetry.recordSample(LearningStageMapper.toWaitModeSample(event));
+    if (!event.completesScope) {
+      return false;
+    }
+    pendingScopeCompletion = true;
+    if (!ref
+        .read(piecePracticeControllerProvider(practiceKey))
+        .isShowingCorrect) {
+      pendingScopeCompletion = false;
+      return true;
+    }
+    return false;
+  }
+
+  /// Updates disconnect pause flags when connected BLE-MIDI devices change; returns `isMidiDisconnected` if changed.
+  bool? handleMidiDevicesUpdate(
+    Ref ref,
+    List<MidiDeviceInfo>? devices, {
+    required bool currentDisconnectedState,
+  }) {
+    if (devices == null) {
+      return null;
+    }
+    if (devices.any((d) => d.isConnected)) {
+      sawConnectedMidiDevice = true;
+      awaitingInitialInput = false;
+      if (midiDisconnectedPaused || currentDisconnectedState) {
+        midiDisconnectedPaused = false;
+        syncRouteAndTelemetryPaused(ref);
+        return false;
+      }
+      syncTelemetryPaused(ref);
+      return null;
+    }
+    if (sawConnectedMidiDevice && !midiDisconnectedPaused) {
+      midiDisconnectedPaused = true;
+      syncRouteAndTelemetryPaused(ref);
+      return true;
+    }
+    return null;
   }
 
   int startForSection(

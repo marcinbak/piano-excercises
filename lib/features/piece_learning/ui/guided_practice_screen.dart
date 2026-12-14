@@ -56,8 +56,6 @@ class _GuidedPracticeScreenState extends ConsumerState<GuidedPracticeScreen> {
     ref.listen<bool>(practiceRoutePausedProvider(_routeId), (_, _) {});
     ref.listen<bool>(practicePlaybackPausedProvider(_routeId), (_, _) {});
     ref.listen<HandMode>(practiceHandModeProvider, (_, _) {});
-    _listenPlaybackSync();
-
     ref.listen<LearningSessionState>(
       learningSessionControllerProvider(_sessionKey),
       (prev, next) {
@@ -69,12 +67,24 @@ class _GuidedPracticeScreenState extends ConsumerState<GuidedPracticeScreen> {
         }
       },
     );
-
     final sessionState = ref.watch(
       learningSessionControllerProvider(_sessionKey),
     );
     final controller = ref.read(
       learningSessionControllerProvider(_sessionKey).notifier,
+    );
+    final tempoKey = sessionState.tempoKey;
+    final tempoState = tempoKey == null
+        ? null
+        : ref.watch(tempoPracticeControllerProvider(tempoKey));
+    final tempoController = tempoKey == null
+        ? null
+        : ref.read(tempoPracticeControllerProvider(tempoKey).notifier);
+    listenGuidedPlaybackSync(
+      ref,
+      routeId: _routeId,
+      playbackId: _playbackId,
+      tempoKey: tempoKey,
     );
     final practiceKey = sessionState.practiceKey;
     final practiceState = practiceKey == null
@@ -104,6 +114,9 @@ class _GuidedPracticeScreenState extends ConsumerState<GuidedPracticeScreen> {
       practiceState: practiceState,
       practiceController: practiceController,
       playbackController: playbackController,
+      activeMode: sessionState.activeMode,
+      tempoState: tempoState,
+      tempoController: tempoController,
       onOpenLoopSheet:
           (activeScore == null ||
               activeScore.measures.isEmpty ||
@@ -200,6 +213,7 @@ class _GuidedPracticeScreenState extends ConsumerState<GuidedPracticeScreen> {
                     sessionState: sessionState,
                     practiceState: practiceState,
                     practiceController: practiceController,
+                    tempoState: tempoState,
                     playbackSliceIndex: playbackState.isPlaying
                         ? playbackState.activeSliceIndex
                         : null,
@@ -216,6 +230,7 @@ class _GuidedPracticeScreenState extends ConsumerState<GuidedPracticeScreen> {
                         sessionState.snapshot != null)
                       GuidedPracticeHeader(
                         sessionState: sessionState,
+                        tempoState: tempoState,
                         currentMeasureNumber: currentGuidedMeasureNumber(
                           activeScore,
                           practiceState,
@@ -233,6 +248,24 @@ class _GuidedPracticeScreenState extends ConsumerState<GuidedPracticeScreen> {
                           playbackController.stop();
                           unawaited(controller.setWhiteKeysEnabled(enabled));
                         },
+                        onSelectMode: (mode) {
+                          playbackController.stop();
+                          unawaited(controller.setLearningMode(mode));
+                        },
+                        onSelectTolerance: (preset) {
+                          playbackController.stop();
+                          unawaited(controller.setTimingTolerance(preset));
+                        },
+                        onSelectTempoSpeed: (pct) {
+                          playbackController.stop();
+                          unawaited(controller.setTempoSpeedPercent(pct));
+                        },
+                        onRestartTempo: tempoController == null
+                            ? null
+                            : () {
+                                playbackController.stop();
+                                tempoController.startRun();
+                              },
                       ),
                     if (sessionState.loadError != null)
                       GuidedErrorBanner(
@@ -243,12 +276,20 @@ class _GuidedPracticeScreenState extends ConsumerState<GuidedPracticeScreen> {
                     else if (sessionState.isMidiDisconnected)
                       GuidedMidiDisconnectBanner(
                         onReconnect: () => unawaited(_openMidiScreen()),
+                      )
+                    else if (sessionState.showWaitModeFallback)
+                      GuidedWaitFallbackBanner(
+                        consecutiveFailures:
+                            sessionState.consecutiveTempoFailures,
+                        onSwitchToWaitMode: () =>
+                            unawaited(controller.fallbackToWaitMode()),
                       ),
                     Expanded(
                       child: GuidedScoreArea(
                         sessionState: sessionState,
                         practiceState: practiceState,
                         practiceController: practiceController,
+                        tempoState: tempoState,
                         playbackSliceIndex: playbackState.isPlaying
                             ? playbackState.activeSliceIndex
                             : null,
@@ -280,29 +321,6 @@ class _GuidedPracticeScreenState extends ConsumerState<GuidedPracticeScreen> {
                 ),
         ),
       ),
-    );
-  }
-
-  void _listenPlaybackSync() {
-    ref.listen<bool>(practicePausedProvider, (_, paused) {
-      if (paused) {
-        ref.read(scorePlaybackControllerProvider(_playbackId).notifier).stop();
-      }
-    });
-    ref.listen<bool>(practiceRoutePausedProvider(_routeId), (_, paused) {
-      if (paused) {
-        ref.read(scorePlaybackControllerProvider(_playbackId).notifier).stop();
-      }
-    });
-    ref.listen<ScorePlaybackState>(
-      scorePlaybackControllerProvider(_playbackId),
-      (prev, next) {
-        if (prev?.isPlaying != next.isPlaying) {
-          ref
-              .read(practicePlaybackPausedProvider(_routeId).notifier)
-              .setPaused(next.isPlaying);
-        }
-      },
     );
   }
 

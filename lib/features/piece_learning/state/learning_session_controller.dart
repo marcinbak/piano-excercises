@@ -7,14 +7,14 @@ import 'package:piano_exercises/features/piece_learning/state/learning_providers
 import 'package:piano_exercises/features/piece_learning/state/learning_session_coordinator.dart';
 import 'package:piano_exercises/features/piece_learning/state/learning_session_helpers.dart';
 import 'package:piano_exercises/features/piece_learning/state/learning_session_state.dart';
-import 'package:piano_exercises/features/piece_learning/state/learning_stage_mapper.dart';
 import 'package:piano_exercises/features/piece_learning/state/learning_telemetry_session.dart';
+import 'package:piano_exercises/features/piece_learning/state/learning_tempo_coordinator.dart';
 import 'package:piano_exercises/features/piece_practice/piece_practice.dart';
 
 export 'package:piano_exercises/features/piece_learning/state/learning_session_state.dart'
     show LearningSessionKey, LearningSessionState;
 
-/// Coordinates stage ladder loading, Wait-Mode telemetry, MIDI disconnect pause, and coaching.
+/// Coordinates stage ladder loading, Wait/Tempo evaluation, MIDI pause, and coaching.
 class LearningSessionController extends Notifier<LearningSessionState> {
   LearningSessionController(this.arg);
 
@@ -25,6 +25,8 @@ class LearningSessionController extends Notifier<LearningSessionState> {
   LearningPieceBundle? _bundle;
   StreamSubscription<PracticeEvaluationEvent>? _evalSub;
   ProviderSubscription<PracticeSessionState>? _practiceStateSub;
+  ProviderSubscription<TempoPracticeState>? _tempoSub;
+  int _lastHandledTempoRunId = 0;
   bool _isCompletingRun = false;
   int _generation = 0;
 
@@ -156,42 +158,92 @@ class LearningSessionController extends Notifier<LearningSessionState> {
     );
   }
 
-  Future<void> applyCoachRecommendation({
-    LearningHandScope? overrideHand,
-  }) async {
-    final coach = state.pendingCoachResult;
-    if (coach == null) {
+  Future<void> setLearningMode(LearningMode mode) => switchLearningModeFlow(
+    ref,
+    mode: mode,
+    getState: () => state,
+    setState: (next) => state = next,
+    session: _session,
+    onResetTelemetry: _resetTelemetryForCurrentScope,
+  );
+
+  Future<void> setTimingTolerance(TimingTolerancePreset preset) =>
+      updateTempoToleranceFlow(
+        ref,
+        preset: preset,
+        getState: () => state,
+        setState: (next) => state = next,
+      );
+
+  Future<void> setTempoSpeedPercent(int speedPercent) => updateTempoSpeedFlow(
+    ref,
+    speedPercent: speedPercent,
+    getState: () => state,
+    setState: (next) => state = next,
+  );
+
+  Future<void> fallbackToWaitMode() async {
+    if (!ref.mounted) return;
+    final focusSection =
+        state.pendingCoachResult?.targetSection ?? state.activeSection;
+    final stage = state.activeStage;
+    if (stage == null || focusSection == null) {
+      await setLearningMode(LearningMode.wait);
       return;
     }
-    final nextStage = coach.targetStage;
-    final sameStage = nextStage.stageKey == state.activeStage?.stageKey;
-    final nextWhiteKeys = sameStage
-        ? state.whiteKeysEnabled
-        : (nextStage.keyMode == LearningKeyMode.naturalKey);
-    final nextHandScope =
-        overrideHand ??
-        (sameStage ? state.activeHandScope : nextStage.handScope);
     await _transition(
-      stage: nextStage,
-      section: coach.targetSection,
-      handScope: nextHandScope,
-      whiteKeys: nextWhiteKeys,
-      explicitHandOverride:
-          overrideHand ??
-          (sameStage ? state.snapshot?.plan.handOverride : null),
-      clearHandOverride: overrideHand == null && !sameStage,
+      stage: stage,
+      section: focusSection,
+      handScope: state.activeHandScope,
+      whiteKeys: state.whiteKeysEnabled,
+      activeMode: LearningMode.wait,
+      consecutiveTempoFailures: 0,
       clearPendingCoach: true,
     );
   }
 
+  Future<void> applyCoachRecommendation({LearningHandScope? overrideHand}) =>
+      applyLearningCoachFlow(
+        ref,
+        currentState: state,
+        overrideHand: overrideHand,
+        onFallbackToWaitMode: fallbackToWaitMode,
+        onTransition:
+            ({
+              required LearningStage stage,
+              required LearningSection section,
+              required LearningHandScope handScope,
+              required bool whiteKeys,
+              LearningHandScope? explicitHandOverride,
+              int? tempoSpeedPercent,
+              int? consecutiveTempoFailures,
+              bool clearHandOverride = false,
+              bool clearPendingCoach = false,
+            }) => _transition(
+              stage: stage,
+              section: section,
+              handScope: handScope,
+              whiteKeys: whiteKeys,
+              explicitHandOverride: explicitHandOverride,
+              tempoSpeedPercent: tempoSpeedPercent,
+              consecutiveTempoFailures: consecutiveTempoFailures,
+              clearHandOverride: clearHandOverride,
+              clearPendingCoach: clearPendingCoach,
+            ),
+      );
+
   void retryCurrentSection() {
-    if (!ref.mounted) {
-      return;
-    }
+    if (!ref.mounted) return;
     _session.coachPaused = false;
     _session.pendingScopeCompletion = false;
     state = state.copyWith(clearPendingCoach: true);
     _session.syncRouteAndTelemetryPaused(ref);
+    if (state.activeMode == LearningMode.tempo && state.tempoKey != null) {
+      ref
+          .read(tempoPracticeControllerProvider(state.tempoKey!).notifier)
+          .startRun();
+      return;
+    }
     final key = state.practiceKey;
     if (key != null) {
       ref.read(piecePracticeControllerProvider(key).notifier).restart();
@@ -199,57 +251,40 @@ class LearningSessionController extends Notifier<LearningSessionState> {
     }
   }
 
-  Future<void> resetProgress() async {
-    final stages = state.stages;
-    if (stages.isEmpty ||
-        state.snapshot == null ||
-        !ref.mounted ||
-        state.isTransitioning) {
-      return;
-    }
-    state = state.copyWith(isTransitioning: true);
-    try {
-      await ref
-          .read(learningPlansProvider.notifier)
-          .resetPieceProgress(state.piece.id);
-      if (!ref.mounted) {
-        return;
-      }
-      final fresh = await ref
-          .read(learningRepositoryProvider)
-          .getPlanForPiece(state.piece.id);
-      if (!ref.mounted) {
-        return;
-      }
-      if (fresh != null) {
-        state = state.copyWith(snapshot: fresh);
-      }
-      final first = stages.first;
-      await _transition(
-        stage: first,
-        section: first.sections.first,
-        handScope: first.handScope,
-        whiteKeys: first.keyMode == LearningKeyMode.naturalKey,
-        clearHandOverride: true,
-        clearWeakSection: true,
-        clearPendingCoach: true,
-        ignoreLock: true,
-      );
-    } on Object catch (error) {
-      if (ref.mounted) {
-        state = state.copyWith(loadError: error);
-      }
-    } finally {
-      if (ref.mounted) {
-        state = state.copyWith(isTransitioning: false);
-      }
-    }
-  }
+  Future<void> resetProgress() => runLearningResetProgressFlow(
+    ref,
+    getState: () => state,
+    setState: (next) => state = next,
+    onTransition:
+        ({
+          required LearningStage stage,
+          required LearningSection section,
+          required LearningHandScope handScope,
+          required bool whiteKeys,
+          LearningMode? activeMode,
+          int? tempoSpeedPercent,
+          int? consecutiveTempoFailures,
+          bool clearHandOverride = false,
+          bool clearWeakSection = false,
+          bool clearPendingCoach = false,
+          bool ignoreLock = false,
+        }) => _transition(
+          stage: stage,
+          section: section,
+          handScope: handScope,
+          whiteKeys: whiteKeys,
+          activeMode: activeMode,
+          tempoSpeedPercent: tempoSpeedPercent,
+          consecutiveTempoFailures: consecutiveTempoFailures,
+          clearHandOverride: clearHandOverride,
+          clearWeakSection: clearWeakSection,
+          clearPendingCoach: clearPendingCoach,
+          ignoreLock: ignoreLock,
+        ),
+  );
 
   void _onBundleUpdate(AsyncValue<LearningPieceBundle> asyncBundle) {
-    if (!ref.mounted) {
-      return;
-    }
+    if (!ref.mounted) return;
     if (asyncBundle.isLoading) {
       state = state.copyWith(isLoading: true, clearLoadError: true);
       return;
@@ -277,9 +312,7 @@ class LearningSessionController extends Notifier<LearningSessionState> {
         bundle: bundle,
         currentState: state,
       );
-      if (!ref.mounted || generation != _generation || target == null) {
-        return;
-      }
+      if (!ref.mounted || generation != _generation || target == null) return;
       state = bindResolvedLearningTarget(
         ref,
         routeId: arg.routeId,
@@ -287,6 +320,7 @@ class LearningSessionController extends Notifier<LearningSessionState> {
         scoreCache: _scoreCache,
         session: _session,
         onBindPracticeKey: _bindPracticeController,
+        onBindTempoKey: _bindTempoController,
       );
     } catch (error) {
       if (ref.mounted && generation == _generation) {
@@ -301,54 +335,38 @@ class LearningSessionController extends Notifier<LearningSessionState> {
     required LearningHandScope handScope,
     required bool whiteKeys,
     LearningHandScope? explicitHandOverride,
+    LearningMode? activeMode,
+    TimingTolerancePreset? tempoTolerance,
+    int? tempoSpeedPercent,
+    int? consecutiveTempoFailures,
     bool clearHandOverride = false,
     bool clearWeakSection = false,
     bool clearPendingCoach = false,
     bool ignoreLock = false,
-  }) async {
-    final bundle = _bundle;
-    if (bundle == null || !ref.mounted) {
-      return;
-    }
-    if (!ignoreLock && state.isTransitioning) {
-      return;
-    }
-    state = state.copyWith(isTransitioning: true);
-    try {
-      final target = await saveLearningTransitionTarget(
-        ref,
-        bundle: bundle,
-        currentState: state,
-        stage: stage,
-        section: section,
-        handScope: handScope,
-        whiteKeys: whiteKeys,
-        explicitHandOverride: explicitHandOverride,
-        clearHandOverride: clearHandOverride,
-        clearWeakSection: clearWeakSection,
-      );
-      if (!ref.mounted || target == null) {
-        return;
-      }
-      state = bindResolvedLearningTarget(
-        ref,
-        routeId: arg.routeId,
-        target: target,
-        scoreCache: _scoreCache,
-        session: _session,
-        onBindPracticeKey: _bindPracticeController,
-        clearPendingCoach: clearPendingCoach,
-      );
-    } on Object catch (error) {
-      if (ref.mounted) {
-        state = state.copyWith(loadError: error);
-      }
-    } finally {
-      if (ref.mounted) {
-        state = state.copyWith(isTransitioning: false);
-      }
-    }
-  }
+  }) => runLearningTransitionFlow(
+    ref,
+    routeId: arg.routeId,
+    bundle: _bundle,
+    getState: () => state,
+    setState: (next) => state = next,
+    scoreCache: _scoreCache,
+    session: _session,
+    onBindPracticeKey: _bindPracticeController,
+    onBindTempoKey: _bindTempoController,
+    stage: stage,
+    section: section,
+    handScope: handScope,
+    whiteKeys: whiteKeys,
+    explicitHandOverride: explicitHandOverride,
+    activeMode: activeMode,
+    tempoTolerance: tempoTolerance,
+    tempoSpeedPercent: tempoSpeedPercent,
+    consecutiveTempoFailures: consecutiveTempoFailures,
+    clearHandOverride: clearHandOverride,
+    clearWeakSection: clearWeakSection,
+    clearPendingCoach: clearPendingCoach,
+    ignoreLock: ignoreLock,
+  );
 
   void _bindPracticeController(PracticeSessionKey practiceKey) {
     unawaited(_evalSub?.cancel());
@@ -360,7 +378,7 @@ class LearningSessionController extends Notifier<LearningSessionState> {
     _practiceStateSub = ref.listen<PracticeSessionState>(
       piecePracticeControllerProvider(practiceKey),
       (prev, next) {
-        if (!ref.mounted) {
+        if (!ref.mounted || state.activeMode != LearningMode.wait) {
           return;
         }
         _session.handlePracticeStateChange(
@@ -373,100 +391,98 @@ class LearningSessionController extends Notifier<LearningSessionState> {
     );
   }
 
+  void _bindTempoController(TempoSessionKey tempoKey) {
+    _tempoSub?.close();
+    _lastHandledTempoRunId = ref
+        .read(tempoPracticeControllerProvider(tempoKey))
+        .runId;
+    _tempoSub = ref.listen<TempoPracticeState>(
+      tempoPracticeControllerProvider(tempoKey),
+      (_, next) {
+        if (!ref.mounted ||
+            !next.isEnabled ||
+            next.status != TempoSessionStatus.completed ||
+            next.lastSummary == null ||
+            next.runId == _lastHandledTempoRunId) {
+          return;
+        }
+        _lastHandledTempoRunId = next.runId;
+        unawaited(_completeTempoRun(next.lastSummary!, next.speedPercent));
+      },
+    );
+  }
+
   void _onEvaluationEvent(PracticeEvaluationEvent event) {
-    if (!ref.mounted || state.practiceKey == null) {
+    final practiceKey = state.practiceKey;
+    if (!ref.mounted ||
+        practiceKey == null ||
+        state.activeMode != LearningMode.wait) {
       return;
     }
-    if (_session.awaitingInitialInput) {
-      _session.awaitingInitialInput = false;
-      _session.telemetry.setPaused(
-        _session.isTelemetryPaused(ref),
-        nowMs: event.timestampMs,
-      );
-    }
-    _session.telemetry.recordSample(
-      LearningStageMapper.toWaitModeSample(event),
+    final completedNow = _session.recordWaitModeEvent(
+      ref,
+      event,
+      practiceKey: practiceKey,
     );
     state = state.copyWith(
       wrongNotesCount: _session.telemetry.wrongNotesCount,
       stallsCount: _session.telemetry.stallsCount,
     );
-    if (event.completesScope) {
-      _session.pendingScopeCompletion = true;
-      if (!ref
-          .read(piecePracticeControllerProvider(state.practiceKey!))
-          .isShowingCorrect) {
-        _session.pendingScopeCompletion = false;
-        unawaited(_completeCurrentRun());
-      }
+    if (completedNow) {
+      unawaited(_completeCurrentRun());
     }
   }
 
   Future<void> _completeCurrentRun() async {
-    final snapshot = state.snapshot;
-    final stage = state.activeStage;
-    final section = state.activeSection;
-    if (!ref.mounted ||
-        _isCompletingRun ||
-        snapshot == null ||
-        stage == null ||
-        section == null) {
+    if (!ref.mounted || _isCompletingRun) {
       return;
     }
     _isCompletingRun = true;
     try {
-      final result = await persistCompletedWaitModeRun(
+      await runCompletedWaitFlow(
         ref,
-        piece: state.piece,
-        snapshot: snapshot,
-        stage: stage,
-        section: section,
-        handScope: state.activeHandScope,
-        stages: state.stages,
-        summary: _session.telemetry.summarize(),
+        getState: () => state,
+        setState: (next) => state = next,
+        session: _session,
       );
-      if (!ref.mounted) {
-        return;
-      }
-      _session.coachPaused = true;
-      state = state.copyWith(
-        snapshot: result.snapshot,
-        pendingCoachResult: result.coachResult,
+    } finally {
+      _isCompletingRun = false;
+    }
+  }
+
+  Future<void> _completeTempoRun(
+    TempoRunSummary runSummary,
+    int speedPercent,
+  ) async {
+    if (!ref.mounted || _isCompletingRun) {
+      return;
+    }
+    _isCompletingRun = true;
+    try {
+      await runCompletedTempoLoopFlow(
+        ref,
+        runSummary: runSummary,
+        speedPercent: speedPercent,
+        getState: () => state,
+        setState: (next) => state = next,
+        session: _session,
       );
-      _session.syncRouteAndTelemetryPaused(ref);
-    } on Object catch (error) {
-      if (ref.mounted) {
-        _session.coachPaused = false;
-        _session.pendingScopeCompletion = false;
-        state = state.copyWith(loadError: error);
-        _session.syncRouteAndTelemetryPaused(ref);
-      }
     } finally {
       _isCompletingRun = false;
     }
   }
 
   void _onMidiDevicesUpdate(AsyncValue<List<MidiDeviceInfo>> asyncDevices) {
-    final devices = asyncDevices.value;
-    if (!ref.mounted || devices == null) {
+    if (!ref.mounted) {
       return;
     }
-    if (devices.any((d) => d.isConnected)) {
-      _session.sawConnectedMidiDevice = true;
-      _session.awaitingInitialInput = false;
-      if (_session.midiDisconnectedPaused || state.isMidiDisconnected) {
-        _session.midiDisconnectedPaused = false;
-        state = state.copyWith(isMidiDisconnected: false);
-        _session.syncRouteAndTelemetryPaused(ref);
-      } else {
-        _session.syncTelemetryPaused(ref);
-      }
-      return;
-    }
-    if (_session.sawConnectedMidiDevice && !_session.midiDisconnectedPaused) {
-      _session.midiDisconnectedPaused = true;
-      state = state.copyWith(isMidiDisconnected: true);
-      _session.syncRouteAndTelemetryPaused(ref);
+    final nextDisconnected = _session.handleMidiDevicesUpdate(
+      ref,
+      asyncDevices.value,
+      currentDisconnectedState: state.isMidiDisconnected,
+    );
+    if (nextDisconnected != null) {
+      state = state.copyWith(isMidiDisconnected: nextDisconnected);
     }
   }
 
@@ -494,6 +510,8 @@ class LearningSessionController extends Notifier<LearningSessionState> {
     _evalSub = null;
     _practiceStateSub?.close();
     _practiceStateSub = null;
+    _tempoSub?.close();
+    _tempoSub = null;
   }
 }
 

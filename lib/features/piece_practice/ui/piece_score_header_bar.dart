@@ -85,6 +85,7 @@ class PieceScoreHeaderBar extends StatelessWidget {
     required this.handControl,
     this.cursor,
     this.playbackControls,
+    this.tempoControls,
   });
 
   final Piece piece;
@@ -92,6 +93,7 @@ class PieceScoreHeaderBar extends StatelessWidget {
   final PieceScoreHandControl handControl;
   final PieceScoreCursorBarData? cursor;
   final Widget? playbackControls;
+  final Widget? tempoControls;
 
   @override
   Widget build(BuildContext context) {
@@ -130,6 +132,10 @@ class PieceScoreHeaderBar extends StatelessWidget {
                 ),
             ],
           ),
+          if (cursor != null) const SizedBox(height: AppSpacing.xs + 2),
+        ],
+        if (tempoControls != null) ...<Widget>[
+          tempoControls!,
           if (cursor != null) const SizedBox(height: AppSpacing.xs + 2),
         ],
         if (cursor != null) _buildPracticeControls(tokens, cursor!),
