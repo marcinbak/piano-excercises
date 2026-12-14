@@ -141,6 +141,8 @@ class LearningPlansController
         final measureCount = rawScore?.measures.length ?? 0;
         final anchoredSection = PhraseChunker.reanchorSection(
           previousSectionKey: existing.plan.activeSectionKey,
+          previousStartMeasure: existing.plan.weakStartMeasureIndex,
+          previousEndMeasure: existing.plan.weakEndMeasureIndex,
           sections: anchoredStage.sections,
           measureCount: measureCount,
         );

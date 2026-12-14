@@ -66,17 +66,37 @@ abstract final class StageLadderBuilder {
     List<LearningStage> out,
   ) {
     final score = variant.score;
+    if (score.measures.isEmpty) {
+      return;
+    }
+    final basePhrases = PhraseChunker.chunkMeasures(
+      score.measures,
+      includeStitches: false,
+    );
+    final seenSignatures = <String>{};
+    for (final spec in _candidateStageSpecs(score)) {
+      if (!seenSignatures.add(_playableSignature(score, spec))) {
+        continue;
+      }
+      out.add(
+        _buildStageFromSpec(
+          variant: variant,
+          spec: spec,
+          basePhrases: basePhrases,
+          orderIndex: out.length,
+        ),
+      );
+    }
+  }
+
+  static List<_StageSpec> _candidateStageSpecs(Score score) {
     final hasTreble = score.slices.any((s) => s.requiredTrebleNotes.isNotEmpty);
     final hasBass = score.slices.any((s) => s.requiredBassNotes.isNotEmpty);
     final hasTrebleChords = score.slices.any((s) => s.trebleNotes.length > 1);
     final hasBassChords = score.slices.any((s) => s.bassNotes.length > 1);
     final needsWhiteKeys = score.scale.keySignature.fifths != 0;
-    final basePhrases = PhraseChunker.chunkMeasures(
-      score.measures,
-      includeStitches: false,
-    );
 
-    final candidates = <_StageSpec>[
+    return <_StageSpec>[
       if (needsWhiteKeys && (hasTreble || hasBass))
         _StageSpec(
           keyMode: LearningKeyMode.naturalKey,
@@ -120,47 +140,45 @@ abstract final class StageLadderBuilder {
           handScope: LearningHandScope.both,
         ),
     ];
+  }
 
-    final seenSignatures = <String>{};
-    for (final spec in candidates) {
-      final signature = _playableSignature(score, spec);
-      if (!seenSignatures.add(signature)) {
-        continue;
-      }
-      final playablePhrases = _filterPlayablePhrases(
-        score,
-        basePhrases,
-        spec.handScope,
-      );
-      final effectivePhrases = playablePhrases.isEmpty
-          ? basePhrases
-          : playablePhrases;
-      final sections = PhraseChunker.buildStitchedSections(
-        effectivePhrases,
-        measures: score.measures,
-      );
-      out.add(
-        LearningStage(
-          stageKey: buildStageKey(
-            variantId: variant.variantId,
-            keyMode: spec.keyMode,
-            voiceMode: spec.voiceMode,
-            handScope: spec.handScope,
-          ),
-          orderIndex: out.length,
-          variantId: variant.variantId,
-          variantTier: variant.difficultyTier,
-          variantLabel: variant.variantLabel,
-          keyMode: spec.keyMode,
-          voiceMode: spec.voiceMode,
-          handScope: spec.handScope,
-          title: _formatStageTitle(spec),
-          subtitle:
-              'Tier ${variant.difficultyTier} \u00b7 ${variant.variantLabel}',
-          sections: sections,
-        ),
-      );
-    }
+  static LearningStage _buildStageFromSpec({
+    required LearningStageVariantInput variant,
+    required _StageSpec spec,
+    required List<LearningSection> basePhrases,
+    required int orderIndex,
+  }) {
+    final score = variant.score;
+    final playablePhrases = _filterPlayablePhrases(
+      score,
+      basePhrases,
+      spec.handScope,
+    );
+    final effectivePhrases = playablePhrases.isEmpty
+        ? basePhrases
+        : playablePhrases;
+    final sections = PhraseChunker.buildStitchedSections(
+      effectivePhrases,
+      measures: score.measures,
+    );
+    return LearningStage(
+      stageKey: buildStageKey(
+        variantId: variant.variantId,
+        keyMode: spec.keyMode,
+        voiceMode: spec.voiceMode,
+        handScope: spec.handScope,
+      ),
+      orderIndex: orderIndex,
+      variantId: variant.variantId,
+      variantTier: variant.difficultyTier,
+      variantLabel: variant.variantLabel,
+      keyMode: spec.keyMode,
+      voiceMode: spec.voiceMode,
+      handScope: spec.handScope,
+      title: _formatStageTitle(spec),
+      subtitle: 'Tier ${variant.difficultyTier} \u00b7 ${variant.variantLabel}',
+      sections: sections,
+    );
   }
 
   static List<LearningSection> _filterPlayablePhrases(

@@ -71,19 +71,19 @@ class _LearnHubScreenState extends ConsumerState<LearnHubScreen> {
     if (plansAsync.isLoading && !plansAsync.hasValue) {
       return const LearnLoadingSkeleton();
     }
+    if (piecesAsync.hasError) {
+      return LearnErrorState(
+        error: piecesAsync.error!,
+        onRetry: () => ref.invalidate(unfilteredCatalogPiecesProvider),
+      );
+    }
+    if (piecesAsync.isLoading && !piecesAsync.hasValue) {
+      return const LearnLoadingSkeleton();
+    }
 
     final plans = plansAsync.value ?? const <LearningPlanSnapshot>[];
+    final pieces = piecesAsync.value ?? const <Piece>[];
     if (plans.isEmpty) {
-      if (piecesAsync.hasError) {
-        return LearnErrorState(
-          error: piecesAsync.error!,
-          onRetry: () => ref.invalidate(unfilteredCatalogPiecesProvider),
-        );
-      }
-      if (piecesAsync.isLoading && !piecesAsync.hasValue) {
-        return const LearnLoadingSkeleton();
-      }
-      final pieces = piecesAsync.value ?? const <Piece>[];
       return LearnEmptyState(
         hasLibraryPieces: pieces.isNotEmpty,
         isBusy: _isOpening,
@@ -93,8 +93,12 @@ class _LearnHubScreenState extends ConsumerState<LearnHubScreen> {
       );
     }
 
+    return _buildPlansList(plans, pieces);
+  }
+
+  Widget _buildPlansList(List<LearningPlanSnapshot> plans, List<Piece> pieces) {
     final piecesById = <String, Piece>{
-      for (final piece in piecesAsync.value ?? const <Piece>[]) piece.id: piece,
+      for (final piece in pieces) piece.id: piece,
     };
     final heroSnapshot = plans.first;
     final heroPiece = piecesById[heroSnapshot.plan.pieceId];

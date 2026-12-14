@@ -233,5 +233,58 @@ void main() {
       expect(result.suggestedHandScope, LearningHandScope.left);
       expect(result.updatedMastery.isMastered, isTrue); // monotonic preserved
     });
+
+    test('scans from section 0 when a custom loop section finishes while section 0 is unmastered', () {
+      final stage = _stage();
+      const customLoop = LearningSection(
+        sectionKey: 'c_1_2',
+        index: 0,
+        startMeasureIndex: 1,
+        endMeasureIndex: 2,
+        startMeasureNumber: 2,
+        endMeasureNumber: 3,
+        kind: LearningSectionKind.phrase,
+        label: 'Bars 2–3',
+      );
+      const pass1Mastery = SectionMasteryRecord(
+        planId: 'plan-1',
+        variantId: 'v1',
+        stageKey: 'v:v1|k:original|v:full|h:both|#0',
+        sectionKey: 'c_1_2',
+        startMeasureIndex: 1,
+        endMeasureIndex: 2,
+        cleanPassStreak: 1,
+        isMastered: false,
+        bestAccuracy: 1.0,
+        bestStallCount: 0,
+        attemptsCount: 1,
+        updatedAtMs: 500,
+      );
+
+      final result = AdaptiveCoach.evaluateRun(
+        planId: 'plan-1',
+        activeStage: stage,
+        activeSection: customLoop,
+        currentHandScope: LearningHandScope.both,
+        summary: WaitModeRunSummary(
+          expectedSliceCount: 4,
+          matchedSliceCount: 4,
+          wrongNotesCount: 0,
+          stallsCount: 0,
+          accuracy: 1.0,
+          errorRate: 0.0,
+          isCleanPass: true,
+          measureStats: const <int, MeasureTelemetryStats>{},
+          mistakes: const <WaitModeMistakeLogEntry>[],
+        ),
+        existingMastery: pass1Mastery,
+        stageMasteryBySectionKey: const <String, SectionMasteryRecord>{},
+        allStages: <LearningStage>[stage],
+        nowMs: 2000,
+      );
+
+      expect(result.actionKind, CoachActionKind.advanceToNextSection);
+      expect(result.targetSection, stage.sections.first);
+    });
   });
 }

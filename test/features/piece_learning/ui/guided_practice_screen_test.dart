@@ -348,4 +348,121 @@ void main() {
       );
     },
   );
+
+  testWidgets(
+    'GuidedPracticeScreen presents deferred LearningCoachSheet after override modal closes instead of deadlocking coachPaused',
+    (tester) async {
+      final midiRepo = _FakeMidiRepository();
+      final catalogRepo = InMemoryCatalogRepository();
+      final fileStore = InMemoryScoreFileStore();
+      final learningRepo = InMemoryLearningRepository();
+      addTearDown(() async {
+        await midiRepo.dispose();
+        await catalogRepo.close();
+        await learningRepo.close();
+      });
+
+      await fileStore.saveScoreBytes(
+        variantId: 'v1',
+        format: ScoreFormat.musicXml,
+        bytes: Uint8List.fromList(utf8.encode(_gMajorTwoMeasureXml())),
+      );
+      final piece = Piece(
+        id: 'p_modal',
+        title: 'Minuet in G',
+        artist: 'Petzold',
+        scale: Scale.fromKeySignature(const KeySignature(1)),
+        variants: <ScoreVariant>[
+          ScoreVariant(
+            id: 'v1',
+            pieceId: 'p_modal',
+            difficultyTier: DifficultyTier.beginner,
+            label: 'Original',
+            fileName: 'minuet.musicxml',
+            storedRelativePath: 'scores/v1.musicxml',
+            importedAtMs: 1,
+          ),
+        ],
+      );
+      await catalogRepo.createPiece(piece);
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            midiRepositoryProvider.overrideWithValue(midiRepo),
+            catalogRepositoryProvider.overrideWithValue(catalogRepo),
+            scoreFileStoreProvider.overrideWithValue(fileStore),
+            scoreParserProvider.overrideWithValue(const MusicXmlScoreParser()),
+            scoreSerializerProvider.overrideWithValue(
+              const MusicXmlScoreSerializer(),
+            ),
+            learningRepositoryProvider.overrideWithValue(learningRepo),
+            practiceChordWindowProvider.overrideWithValue(
+              const Duration(milliseconds: 20),
+            ),
+            practiceSuccessHoldDurationProvider.overrideWithValue(
+              const Duration(milliseconds: 500),
+            ),
+          ],
+          child: MaterialApp(
+            theme: buildMidnightConservatoryDarkTheme(),
+            home: GuidedPracticeScreen(piece: piece),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // Match slice 0 (C5 = 72) cleanly.
+      midiRepo.emitNoteOn(72);
+      await tester.pump(const Duration(milliseconds: 25));
+      midiRepo.emitNoteOff(72);
+      await tester.pump(const Duration(milliseconds: 500));
+
+      // Match final slice (D5 = 74) -> starts 500ms hold, then open Override sheet immediately!
+      midiRepo.emitNoteOn(74);
+      await tester.pump(const Duration(milliseconds: 25));
+      midiRepo.emitNoteOff(74);
+      await tester.tap(
+        find.byKey(const ValueKey<String>('learning_stage_override_button')),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.byType(LearningStageOverrideSheet), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey<String>('coach_sheet_headline')),
+        findsNothing,
+      );
+
+      // Dismiss override modal without choosing an action -> deferred CoachSheet must open!
+      Navigator.of(tester.element(find.byType(LearningStageOverrideSheet)))
+          .pop();
+      await tester.pumpAndSettle();
+
+      expect(
+        find.byKey(const ValueKey<String>('coach_sheet_headline')),
+        findsOneWidget,
+      );
+      await tester.tap(
+        find.byKey(const ValueKey<String>('coach_primary_action_button')),
+      );
+      await tester.pumpAndSettle();
+
+      // Verify Wait-Mode MIDI is unpaused and Pass 2 can also complete cleanly.
+      midiRepo.emitNoteOn(72);
+      await tester.pump(const Duration(milliseconds: 25));
+      midiRepo.emitNoteOff(72);
+      await tester.pump(const Duration(milliseconds: 500));
+      midiRepo.emitNoteOn(74);
+      await tester.pump(const Duration(milliseconds: 25));
+      midiRepo.emitNoteOff(74);
+      await tester.pump(const Duration(milliseconds: 500));
+      await tester.pumpAndSettle();
+
+      expect(
+        find.byKey(const ValueKey<String>('coach_sheet_headline')),
+        findsOneWidget,
+      );
+      expect(find.text('Stage Complete!'), findsOneWidget);
+    },
+  );
 }

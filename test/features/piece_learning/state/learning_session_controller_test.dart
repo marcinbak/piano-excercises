@@ -123,16 +123,21 @@ Future<
     _FakeMidiRepository midiRepo,
     InMemoryCatalogRepository catalogRepo,
     InMemoryScoreFileStore fileStore,
-    InMemoryLearningRepository learningRepo,
+    LearningRepository learningRepo,
     Piece piece,
     void Function(int) setPracticeClock,
   })
 >
-_setupHarness(WidgetTester tester, {int measureCount = 8}) async {
+_setupHarness(
+  WidgetTester tester, {
+  int measureCount = 8,
+  Duration holdDuration = Duration.zero,
+  LearningRepository? customLearningRepo,
+}) async {
   final midiRepo = _FakeMidiRepository();
   final catalogRepo = InMemoryCatalogRepository();
   final fileStore = InMemoryScoreFileStore();
-  final learningRepo = InMemoryLearningRepository();
+  final learningRepo = customLearningRepo ?? InMemoryLearningRepository();
   var practiceClock = 100;
   var wallClock = 1000;
   var idCounter = 0;
@@ -180,7 +185,7 @@ _setupHarness(WidgetTester tester, {int measureCount = 8}) async {
       practiceChordWindowProvider.overrideWithValue(
         const Duration(milliseconds: 20),
       ),
-      practiceSuccessHoldDurationProvider.overrideWithValue(Duration.zero),
+      practiceSuccessHoldDurationProvider.overrideWithValue(holdDuration),
     ],
   );
 
@@ -474,4 +479,261 @@ void main() {
       expect(sub.read().activeStage?.orderIndex, 0);
     },
   );
+
+  testWidgets(
+    'preserves active handOverride when coach advances Pass 2 on the same stage',
+    (tester) async {
+      final h = await _setupHarness(tester);
+      final fullBothStage = h.sub.read().stages.firstWhere(
+        (s) =>
+            s.voiceMode == LearningVoiceMode.full &&
+            s.handScope == LearningHandScope.both,
+      );
+      await h.controller.selectStage(fullBothStage);
+      await h.controller.setHandScope(LearningHandScope.right);
+      expect(h.sub.read().activeHandScope, LearningHandScope.right);
+      expect(h.sub.read().snapshot?.plan.handOverride, LearningHandScope.right);
+
+      for (var i = 0; i < 4; i += 1) {
+        h.setPracticeClock(200 + i * 200);
+        h.midiRepo.emitNoteOn(60);
+        await tester.pump(const Duration(milliseconds: 25));
+        h.midiRepo.emitNoteOff(60);
+        await tester.pump();
+      }
+      await tester.pump();
+      expect(
+        h.sub.read().pendingCoachResult?.actionKind,
+        CoachActionKind.repeatForMastery,
+      );
+
+      await h.controller.applyCoachRecommendation();
+      await tester.pump();
+
+      expect(h.sub.read().activeStage?.stageKey, fullBothStage.stageKey);
+      expect(h.sub.read().activeHandScope, LearningHandScope.right);
+      expect(h.sub.read().snapshot?.plan.handOverride, LearningHandScope.right);
+    },
+  );
+
+  testWidgets(
+    'custom loop retains Pass 1 streak, reaches mastery on Pass 2, and advances to unmastered section 0',
+    (tester) async {
+      final h = await _setupHarness(tester);
+      await h.controller.setCustomMeasureBounds(4, 5);
+      expect(h.sub.read().activeSection?.sectionKey, 'c_4_5');
+
+      // Pass 1 clean (2x D4 = 62).
+      for (var i = 0; i < 2; i += 1) {
+        h.setPracticeClock(200 + i * 200);
+        h.midiRepo.emitNoteOn(62);
+        await tester.pump(const Duration(milliseconds: 25));
+        h.midiRepo.emitNoteOff(62);
+        await tester.pump();
+      }
+      await tester.pump();
+      expect(
+        h.sub.read().pendingCoachResult?.actionKind,
+        CoachActionKind.repeatForMastery,
+      );
+      await h.controller.applyCoachRecommendation();
+      await tester.pump();
+
+      // Pass 2 clean -> mastery reached & advances to unmastered section 0 ('p_0_3').
+      for (var i = 0; i < 2; i += 1) {
+        h.setPracticeClock(1000 + i * 200);
+        h.midiRepo.emitNoteOn(62);
+        await tester.pump(const Duration(milliseconds: 25));
+        h.midiRepo.emitNoteOff(62);
+        await tester.pump();
+      }
+      await tester.pump();
+
+      final coach = h.sub.read().pendingCoachResult;
+      expect(coach?.sectionJustMastered, isTrue);
+      expect(coach?.actionKind, CoachActionKind.advanceToNextSection);
+      expect(coach?.targetSection.sectionKey, 'p_0_3');
+    },
+  );
+
+  testWidgets(
+    'aborting 500ms green hold via restart, stepPrevious, seekToSlice, or HandMode switch does not trigger coach; restart on slice 0 resets wrong-note telemetry',
+    (tester) async {
+      final h = await _setupHarness(
+        tester,
+        measureCount: 2,
+        holdDuration: const Duration(milliseconds: 500),
+      );
+      final practiceKey = h.sub.read().practiceKey!;
+      final practiceCtrl = h.container.read(
+        piecePracticeControllerProvider(practiceKey).notifier,
+      );
+
+      // Wrong note on slice 0 then Restart -> telemetry & UI counts must reset even at slice 0!
+      h.setPracticeClock(200);
+      h.midiRepo.emitNoteOn(61);
+      await tester.pump(const Duration(milliseconds: 25));
+      h.midiRepo.emitNoteOff(61);
+      await tester.pump();
+      expect(h.sub.read().wrongNotesCount, 1);
+
+      practiceCtrl.restart();
+      await tester.pump();
+      expect(h.sub.read().wrongNotesCount, 0);
+      expect(h.sub.read().stallsCount, 0);
+
+      Future<void> reachFinalHold(int baseClock) async {
+        h.setPracticeClock(baseClock);
+        h.midiRepo.emitNoteOn(60);
+        await tester.pump(const Duration(milliseconds: 25));
+        h.midiRepo.emitNoteOff(60);
+        await tester.pump(const Duration(milliseconds: 500));
+
+        h.setPracticeClock(baseClock + 700);
+        h.midiRepo.emitNoteOn(60);
+        await tester.pump(const Duration(milliseconds: 25));
+        h.midiRepo.emitNoteOff(60);
+        await tester.pump();
+        expect(
+          h.container
+              .read(piecePracticeControllerProvider(practiceKey))
+              .isShowingCorrect,
+          isTrue,
+        );
+      }
+
+      // 1) Abort final green hold via restart().
+      await reachFinalHold(500);
+      practiceCtrl.restart();
+      await tester.pump(const Duration(milliseconds: 600));
+      expect(h.sub.read().pendingCoachResult, isNull);
+
+      // 2) Abort final green hold via stepPrevious().
+      await reachFinalHold(2000);
+      practiceCtrl.stepPrevious();
+      await tester.pump(const Duration(milliseconds: 600));
+      expect(h.sub.read().pendingCoachResult, isNull);
+
+      // 3) Abort final green hold via seekToSlice(0).
+      h.setPracticeClock(3400);
+      h.midiRepo.emitNoteOn(60);
+      await tester.pump(const Duration(milliseconds: 25));
+      h.midiRepo.emitNoteOff(60);
+      await tester.pump(const Duration(milliseconds: 500));
+      h.setPracticeClock(4000);
+      h.midiRepo.emitNoteOn(60);
+      await tester.pump(const Duration(milliseconds: 25));
+      h.midiRepo.emitNoteOff(60);
+      await tester.pump();
+      practiceCtrl.seekToSlice(0);
+      await tester.pump(const Duration(milliseconds: 600));
+      expect(h.sub.read().pendingCoachResult, isNull);
+
+      // 4) Abort final green hold via HandMode switch.
+      await reachFinalHold(5000);
+      h.container
+          .read(practiceHandModeProvider.notifier)
+          .setMode(HandMode.left);
+      await tester.pump(const Duration(milliseconds: 600));
+      expect(h.sub.read().pendingCoachResult, isNull);
+    },
+  );
+
+  testWidgets(
+    'startOrResumePiece uses weakStartMeasureIndex/weakEndMeasureIndex to reanchor stale activeSectionKey, and storage failures surface as loadError',
+    (tester) async {
+      final repo = _FaultyLearningRepo();
+      await repo.upsertPlan(
+        const LearningPlan(
+          id: 'plan-1',
+          pieceId: 'p1',
+          activeVariantId: 'v1',
+          activeStageKey: 'v:v1|k:original|v:melodyOnly|h:right',
+          activeSectionKey: 'stale_deleted_section',
+          weakStartMeasureIndex: 4,
+          weakEndMeasureIndex: 5,
+          createdAtMs: 1,
+          updatedAtMs: 2,
+        ),
+      );
+
+      final h = await _setupHarness(tester, customLearningRepo: repo);
+      expect(h.sub.read().snapshot?.plan.activeSectionKey, 'p_4_7');
+      final resumed = await h.container
+          .read(learningPlansProvider.notifier)
+          .startOrResumePiece(h.piece, <String, Score>{
+            'v1': h.sub.read().activeScore!,
+          });
+      expect(resumed?.plan.activeSectionKey, 'p_4_7');
+
+      // Persistence failure inside _completeCurrentRun surfaces loadError without crashing.
+      repo.failRecordMastery = true;
+      for (var i = 0; i < 4; i += 1) {
+        h.setPracticeClock(200 + i * 200);
+        h.midiRepo.emitNoteOn(62);
+        await tester.pump(const Duration(milliseconds: 25));
+        h.midiRepo.emitNoteOff(62);
+        await tester.pump();
+      }
+      await tester.pump();
+      expect(h.sub.read().loadError, isA<LearningStorageException>());
+      expect(h.sub.read().pendingCoachResult, isNull);
+
+      // Persistence failure inside _transition surfaces loadError cleanly too.
+      repo.failRecordMastery = false;
+      repo.failUpsertPlan = true;
+      await h.controller.selectStage(h.sub.read().stages.last);
+      expect(h.sub.read().loadError, isA<LearningStorageException>());
+    },
+  );
+}
+
+final class _FaultyLearningRepo implements LearningRepository {
+  final InMemoryLearningRepository _inner = InMemoryLearningRepository();
+  bool failRecordMastery = false;
+  bool failUpsertPlan = false;
+
+  @override
+  Future<List<LearningPlanSnapshot>> listPlans() => _inner.listPlans();
+
+  @override
+  Future<LearningPlanSnapshot?> getPlanForPiece(String pieceId) =>
+      _inner.getPlanForPiece(pieceId);
+
+  @override
+  Future<LearningPlan> upsertPlan(LearningPlan plan) async {
+    if (failUpsertPlan) {
+      throw const LearningStorageException('Simulated plan write failure');
+    }
+    return _inner.upsertPlan(plan);
+  }
+
+  @override
+  Future<void> recordMastery(SectionMasteryRecord record) async {
+    if (failRecordMastery) {
+      throw const LearningStorageException('Simulated mastery write failure');
+    }
+    return _inner.recordMastery(record);
+  }
+
+  @override
+  Future<void> logMistakeEvents(List<PracticeMistakeEvent> events) =>
+      _inner.logMistakeEvents(events);
+
+  @override
+  Future<List<PracticeMistakeEvent>> listMistakeEvents({
+    String? pieceId,
+    int limit = 100,
+  }) => _inner.listMistakeEvents(pieceId: pieceId, limit: limit);
+
+  @override
+  Future<void> resetPieceProgress(String pieceId) =>
+      _inner.resetPieceProgress(pieceId);
+
+  @override
+  Future<void> deletePlanForPiece(String pieceId) =>
+      _inner.deletePlanForPiece(pieceId);
+
+  @override
+  Future<void> close() => _inner.close();
 }

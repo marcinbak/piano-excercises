@@ -24,46 +24,15 @@ abstract final class AdaptiveCoach {
     required List<LearningStage> allStages,
     required int nowMs,
   }) {
-    final previousStreak = existingMastery?.cleanPassStreak ?? 0;
-    final wasMastered = existingMastery?.isMastered ?? false;
-    final nextStreak = summary.isCleanPass
-        ? math.min<int>(requiredCleanPasses, previousStreak + 1)
-        : 0;
-    final nextMastered =
-        wasMastered ||
-        (summary.isCleanPass && nextStreak >= requiredCleanPasses);
-    final sectionJustMastered = !wasMastered && nextMastered;
-    final bestAccuracy = math.max<double>(
-      existingMastery?.bestAccuracy ?? 0.0,
-      summary.accuracy,
-    );
-    final completedFullRun =
-        summary.expectedSliceCount > 0 &&
-        summary.matchedSliceCount >= summary.expectedSliceCount;
-    final prevBestStalls = existingMastery?.bestStallCount;
-    final bestStallCount = !completedFullRun
-        ? prevBestStalls
-        : (prevBestStalls == null
-              ? summary.stallsCount
-              : math.min<int>(prevBestStalls, summary.stallsCount));
-
-    final updatedMastery = SectionMasteryRecord(
+    final masteryOutcome = _buildUpdatedMastery(
       planId: planId,
-      variantId: activeStage.variantId,
-      stageKey: activeStage.stageKey,
-      sectionKey: activeSection.sectionKey,
-      startMeasureIndex: activeSection.startMeasureIndex,
-      endMeasureIndex: activeSection.endMeasureIndex,
-      cleanPassStreak: nextMastered ? requiredCleanPasses : nextStreak,
-      isMastered: nextMastered,
-      bestAccuracy: bestAccuracy,
-      bestStallCount: bestStallCount,
-      attemptsCount: (existingMastery?.attemptsCount ?? 0) + 1,
-      bestTempoSpeedPercent: existingMastery?.bestTempoSpeedPercent,
-      bestTimingAccuracy: existingMastery?.bestTimingAccuracy,
-      updatedAtMs: nowMs,
+      activeStage: activeStage,
+      activeSection: activeSection,
+      summary: summary,
+      existingMastery: existingMastery,
+      nowMs: nowMs,
     );
-
+    final updatedMastery = masteryOutcome.mastery;
     final rankedWeaknesses = _rankWeakSections(
       activeStage: activeStage,
       activeSection: activeSection,
@@ -74,87 +43,84 @@ abstract final class AdaptiveCoach {
       updatedMastery: updatedMastery,
       stageMasteryBySectionKey: stageMasteryBySectionKey,
     );
-    final suggestedHand = _suggestHandScope(
-      summary: summary,
-      currentHandScope: currentHandScope,
-    );
 
     if (!summary.isCleanPass) {
-      final focusSection = rankedWeaknesses.isNotEmpty
-          ? rankedWeaknesses.first.section
-          : activeSection;
-      final pct = (summary.accuracy * 100).round();
-      final handNote = suggestedHand == null
-          ? ''
-          : ' Try ${suggestedHand.label} isolation to steady the notes.';
-      return CoachEvaluationResult(
-        actionKind: CoachActionKind.practiceWeakSection,
-        headline: 'Practice ${focusSection.barRangeLabel}',
-        message:
-            '$pct% accuracy with ${summary.stallsCount} hesitation(s). '
-            'Loop ${focusSection.barRangeLabel} for $requiredCleanPasses clean passes.$handNote',
-        primaryActionLabel: 'Practice ${focusSection.barRangeLabel}',
+      return _buildWeakSectionResult(
+        activeStage: activeStage,
+        activeSection: activeSection,
+        currentHandScope: currentHandScope,
         summary: summary,
         updatedMastery: updatedMastery,
-        sectionJustMastered: false,
         stageCompleted: stageCompleted,
-        targetStage: activeStage,
-        targetSection: focusSection,
-        suggestedHandScope: suggestedHand,
         rankedWeaknesses: rankedWeaknesses,
       );
     }
 
-    if (!nextMastered) {
-      return CoachEvaluationResult(
-        actionKind: CoachActionKind.repeatForMastery,
-        headline: 'Pass 1 of $requiredCleanPasses Clean',
-        message:
-            'Play ${activeSection.barRangeLabel} cleanly once more to lock in mastery.',
-        primaryActionLabel: 'Play Pass 2',
+    if (!updatedMastery.isMastered) {
+      return _buildRepeatPassResult(
+        activeStage: activeStage,
+        activeSection: activeSection,
         summary: summary,
         updatedMastery: updatedMastery,
-        sectionJustMastered: false,
-        stageCompleted: false,
-        targetStage: activeStage,
-        targetSection: activeSection,
         rankedWeaknesses: rankedWeaknesses,
       );
     }
 
     if (stageCompleted) {
-      final nextStage = _nextStage(activeStage, allStages);
-      if (nextStage != null) {
-        return CoachEvaluationResult(
-          actionKind: CoachActionKind.advanceToNextStage,
-          headline: 'Stage Complete!',
-          message:
-              '${activeStage.title} mastered. Next up: ${nextStage.title}.',
-          primaryActionLabel: 'Next Stage',
-          summary: summary,
-          updatedMastery: updatedMastery,
-          sectionJustMastered: sectionJustMastered,
-          stageCompleted: true,
-          targetStage: nextStage,
-          targetSection: nextStage.sections.first,
-          rankedWeaknesses: rankedWeaknesses,
-        );
-      }
-      return CoachEvaluationResult(
-        actionKind: CoachActionKind.pieceCompleted,
-        headline: 'All Stages Mastered!',
-        message: 'Every stage and section in this piece is mastered.',
-        primaryActionLabel: 'Done',
+      return _buildMasteredStageResult(
+        activeStage: activeStage,
+        activeSection: activeSection,
         summary: summary,
         updatedMastery: updatedMastery,
-        sectionJustMastered: sectionJustMastered,
-        stageCompleted: true,
-        targetStage: activeStage,
-        targetSection: activeSection,
+        sectionJustMastered: masteryOutcome.sectionJustMastered,
+        allStages: allStages,
         rankedWeaknesses: rankedWeaknesses,
       );
     }
 
+    return _buildAdvanceSectionResult(
+      activeStage: activeStage,
+      activeSection: activeSection,
+      summary: summary,
+      updatedMastery: updatedMastery,
+      sectionJustMastered: masteryOutcome.sectionJustMastered,
+      stageMasteryBySectionKey: stageMasteryBySectionKey,
+      rankedWeaknesses: rankedWeaknesses,
+    );
+  }
+
+  static CoachEvaluationResult _buildRepeatPassResult({
+    required LearningStage activeStage,
+    required LearningSection activeSection,
+    required WaitModeRunSummary summary,
+    required SectionMasteryRecord updatedMastery,
+    required List<RankedSectionWeakness> rankedWeaknesses,
+  }) {
+    return CoachEvaluationResult(
+      actionKind: CoachActionKind.repeatForMastery,
+      headline: 'Pass 1 of $requiredCleanPasses Clean',
+      message:
+          'Play ${activeSection.barRangeLabel} cleanly once more to lock in mastery.',
+      primaryActionLabel: 'Play Pass 2',
+      summary: summary,
+      updatedMastery: updatedMastery,
+      sectionJustMastered: false,
+      stageCompleted: false,
+      targetStage: activeStage,
+      targetSection: activeSection,
+      rankedWeaknesses: rankedWeaknesses,
+    );
+  }
+
+  static CoachEvaluationResult _buildAdvanceSectionResult({
+    required LearningStage activeStage,
+    required LearningSection activeSection,
+    required WaitModeRunSummary summary,
+    required SectionMasteryRecord updatedMastery,
+    required bool sectionJustMastered,
+    required Map<String, SectionMasteryRecord> stageMasteryBySectionKey,
+    required List<RankedSectionWeakness> rankedWeaknesses,
+  }) {
     final nextSection = _nextUnmasteredSection(
       activeStage: activeStage,
       activeSection: activeSection,
@@ -172,6 +138,135 @@ abstract final class AdaptiveCoach {
       stageCompleted: false,
       targetStage: activeStage,
       targetSection: nextSection,
+      rankedWeaknesses: rankedWeaknesses,
+    );
+  }
+
+  static ({SectionMasteryRecord mastery, bool sectionJustMastered})
+  _buildUpdatedMastery({
+    required String planId,
+    required LearningStage activeStage,
+    required LearningSection activeSection,
+    required WaitModeRunSummary summary,
+    required SectionMasteryRecord? existingMastery,
+    required int nowMs,
+  }) {
+    final previousStreak = existingMastery?.cleanPassStreak ?? 0;
+    final wasMastered = existingMastery?.isMastered ?? false;
+    final nextStreak = summary.isCleanPass
+        ? math.min<int>(requiredCleanPasses, previousStreak + 1)
+        : 0;
+    final nextMastered =
+        wasMastered ||
+        (summary.isCleanPass && nextStreak >= requiredCleanPasses);
+    final completedFullRun =
+        summary.expectedSliceCount > 0 &&
+        summary.matchedSliceCount >= summary.expectedSliceCount;
+    final prevBestStalls = existingMastery?.bestStallCount;
+    final bestStallCount = !completedFullRun
+        ? prevBestStalls
+        : (prevBestStalls == null
+              ? summary.stallsCount
+              : math.min<int>(prevBestStalls, summary.stallsCount));
+    final mastery = SectionMasteryRecord(
+      planId: planId,
+      variantId: activeStage.variantId,
+      stageKey: activeStage.stageKey,
+      sectionKey: activeSection.sectionKey,
+      startMeasureIndex: activeSection.startMeasureIndex,
+      endMeasureIndex: activeSection.endMeasureIndex,
+      cleanPassStreak: nextMastered ? requiredCleanPasses : nextStreak,
+      isMastered: nextMastered,
+      bestAccuracy: math.max<double>(
+        existingMastery?.bestAccuracy ?? 0.0,
+        summary.accuracy,
+      ),
+      bestStallCount: bestStallCount,
+      attemptsCount: (existingMastery?.attemptsCount ?? 0) + 1,
+      bestTempoSpeedPercent: existingMastery?.bestTempoSpeedPercent,
+      bestTimingAccuracy: existingMastery?.bestTimingAccuracy,
+      updatedAtMs: nowMs,
+    );
+    return (
+      mastery: mastery,
+      sectionJustMastered: !wasMastered && nextMastered,
+    );
+  }
+
+  static CoachEvaluationResult _buildWeakSectionResult({
+    required LearningStage activeStage,
+    required LearningSection activeSection,
+    required LearningHandScope currentHandScope,
+    required WaitModeRunSummary summary,
+    required SectionMasteryRecord updatedMastery,
+    required bool stageCompleted,
+    required List<RankedSectionWeakness> rankedWeaknesses,
+  }) {
+    final suggestedHand = _suggestHandScope(
+      summary: summary,
+      currentHandScope: currentHandScope,
+    );
+    final focusSection = rankedWeaknesses.isNotEmpty
+        ? rankedWeaknesses.first.section
+        : activeSection;
+    final pct = (summary.accuracy * 100).round();
+    final handNote = suggestedHand == null
+        ? ''
+        : ' Try ${suggestedHand.label} isolation to steady the notes.';
+    return CoachEvaluationResult(
+      actionKind: CoachActionKind.practiceWeakSection,
+      headline: 'Practice ${focusSection.barRangeLabel}',
+      message:
+          '$pct% accuracy with ${summary.stallsCount} hesitation(s). '
+          'Loop ${focusSection.barRangeLabel} for $requiredCleanPasses clean passes.$handNote',
+      primaryActionLabel: 'Practice ${focusSection.barRangeLabel}',
+      summary: summary,
+      updatedMastery: updatedMastery,
+      sectionJustMastered: false,
+      stageCompleted: stageCompleted,
+      targetStage: activeStage,
+      targetSection: focusSection,
+      suggestedHandScope: suggestedHand,
+      rankedWeaknesses: rankedWeaknesses,
+    );
+  }
+
+  static CoachEvaluationResult _buildMasteredStageResult({
+    required LearningStage activeStage,
+    required LearningSection activeSection,
+    required WaitModeRunSummary summary,
+    required SectionMasteryRecord updatedMastery,
+    required bool sectionJustMastered,
+    required List<LearningStage> allStages,
+    required List<RankedSectionWeakness> rankedWeaknesses,
+  }) {
+    final nextStage = _nextStage(activeStage, allStages);
+    if (nextStage != null) {
+      return CoachEvaluationResult(
+        actionKind: CoachActionKind.advanceToNextStage,
+        headline: 'Stage Complete!',
+        message: '${activeStage.title} mastered. Next up: ${nextStage.title}.',
+        primaryActionLabel: 'Next Stage',
+        summary: summary,
+        updatedMastery: updatedMastery,
+        sectionJustMastered: sectionJustMastered,
+        stageCompleted: true,
+        targetStage: nextStage,
+        targetSection: nextStage.sections.first,
+        rankedWeaknesses: rankedWeaknesses,
+      );
+    }
+    return CoachEvaluationResult(
+      actionKind: CoachActionKind.pieceCompleted,
+      headline: 'All Stages Mastered!',
+      message: 'Every stage and section in this piece is mastered.',
+      primaryActionLabel: 'Done',
+      summary: summary,
+      updatedMastery: updatedMastery,
+      sectionJustMastered: sectionJustMastered,
+      stageCompleted: true,
+      targetStage: activeStage,
+      targetSection: activeSection,
       rankedWeaknesses: rankedWeaknesses,
     );
   }
@@ -257,12 +352,23 @@ abstract final class AdaptiveCoach {
         : (stageMasteryBySectionKey[section.sectionKey]?.isMastered ?? false);
 
     final sections = activeStage.sections;
-    for (var i = activeSection.index + 1; i < sections.length; i += 1) {
+    final activePos = sections.indexWhere(
+      (s) => s.sectionKey == activeSection.sectionKey,
+    );
+    if (activePos < 0) {
+      for (final candidate in sections) {
+        if (!isDone(candidate)) {
+          return candidate;
+        }
+      }
+      return sections.last;
+    }
+    for (var i = activePos + 1; i < sections.length; i += 1) {
       if (!isDone(sections[i])) {
         return sections[i];
       }
     }
-    for (var i = 0; i < activeSection.index; i += 1) {
+    for (var i = 0; i < activePos; i += 1) {
       if (!isDone(sections[i])) {
         return sections[i];
       }

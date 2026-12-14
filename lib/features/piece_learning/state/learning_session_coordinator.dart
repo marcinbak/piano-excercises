@@ -154,6 +154,10 @@ LearningSessionState bindResolvedLearningTarget(
       target.rawScore.slices.any((s) => s.requiredTrebleNotes.isNotEmpty) &&
       target.rawScore.slices.any((s) => s.requiredBassNotes.isNotEmpty);
 
+  session.coachPaused = false;
+  session.pendingScopeCompletion = false;
+  session.syncRouteAndTelemetryPaused(ref);
+
   ref.read(practiceHandModeProvider.notifier).setMode(handMode);
   final practiceCtrl = ref.read(
     piecePracticeControllerProvider(practiceKey).notifier,

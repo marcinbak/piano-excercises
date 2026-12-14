@@ -10,15 +10,18 @@ final class WaitModeTelemetry {
     this.hesitationThresholdMs = defaultHesitationThresholdMs,
     this.cleanAccuracyThreshold = defaultCleanAccuracyThreshold,
     this.maxCleanPassStalls = defaultMaxCleanPassStalls,
+    this.maxMistakesPerRun = defaultMaxMistakesPerRun,
   });
 
   static const int defaultHesitationThresholdMs = 1500;
   static const double defaultCleanAccuracyThreshold = 0.90;
   static const int defaultMaxCleanPassStalls = 1;
+  static const int defaultMaxMistakesPerRun = 200;
 
   final int hesitationThresholdMs;
   final double cleanAccuracyThreshold;
   final int maxCleanPassStalls;
+  final int maxMistakesPerRun;
 
   int _expectedSliceCount = 0;
   int? _currentSliceOrdinal;
@@ -125,7 +128,7 @@ final class WaitModeTelemetry {
       _wrongEventsCount += 1;
       _measureWrong[sample.measureIndex] =
           (_measureWrong[sample.measureIndex] ?? 0) + 1;
-      _mistakes.add(_toMistakeEntry(sample, hesitationMs: elapsedMs));
+      _appendMistake(sample, hesitationMs: elapsedMs);
       return WaitModeSampleOutcome(
         recordedWrong: true,
         recordedStall: false,
@@ -153,7 +156,7 @@ final class WaitModeTelemetry {
               m.measureIndex == sample.measureIndex &&
               m.sliceIndex == sample.sliceIndex,
         )) {
-          _mistakes.add(_toMistakeEntry(sample, hesitationMs: elapsedMs));
+          _appendMistake(sample, hesitationMs: elapsedMs);
         }
       }
       _currentSliceOrdinal = null;
@@ -208,6 +211,13 @@ final class WaitModeTelemetry {
       measureStats: measureStats,
       mistakes: _mistakes,
     );
+  }
+
+  void _appendMistake(WaitModeSample sample, {required int hesitationMs}) {
+    if (maxMistakesPerRun <= 0 || _mistakes.length >= maxMistakesPerRun) {
+      return;
+    }
+    _mistakes.add(_toMistakeEntry(sample, hesitationMs: hesitationMs));
   }
 
   static WaitModeMistakeLogEntry _toMistakeEntry(

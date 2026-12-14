@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -5,6 +7,18 @@ import 'package:piano_exercises/app/theme/app_theme.dart';
 import 'package:piano_exercises/features/catalog/catalog.dart';
 import 'package:piano_exercises/features/piece_learning/piece_learning.dart';
 import 'package:piano_exercises/shared/music/music.dart';
+
+final class _SlowCatalogRepo extends Fake implements CatalogRepository {
+  Completer<List<Piece>> nextFetch = Completer<List<Piece>>();
+
+  @override
+  Future<List<Piece>> queryPieces([
+    CatalogQuery query = const CatalogQuery(),
+  ]) => nextFetch.future;
+
+  @override
+  Future<void> close() async {}
+}
 
 final class _FailingLearningRepo extends Fake implements LearningRepository {
   bool shouldFail = true;
@@ -269,4 +283,85 @@ void main() {
       findsOneWidget,
     );
   });
+
+  testWidgets(
+    'LearnHubScreen does not flash MissingLearnedPieceCard while catalog pieces are loading or errored with existing plans',
+    (tester) async {
+      final slowCatalog = _SlowCatalogRepo();
+      final learningRepo = InMemoryLearningRepository();
+      addTearDown(() async {
+        await slowCatalog.close();
+        await learningRepo.close();
+      });
+
+      await learningRepo.upsertPlan(
+        const LearningPlan(
+          id: 'plan-1',
+          pieceId: 'p1',
+          activeVariantId: 'v_p1',
+          activeStageKey: 'v:v_p1|k:original|v:full|h:both',
+          activeSectionKey: 'p_0_3',
+          createdAtMs: 1,
+          updatedAtMs: 2,
+        ),
+      );
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            catalogRepositoryProvider.overrideWithValue(slowCatalog),
+            learningRepositoryProvider.overrideWithValue(learningRepo),
+          ],
+          child: MaterialApp(
+            theme: buildMidnightConservatoryDarkTheme(),
+            home: LearnHubScreen(
+              onOpenPieceLearning: (_) {},
+              onOpenLibrary: () {},
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+      await tester.pump();
+
+      expect(
+        find.byKey(const ValueKey<String>('learn-loading-skeleton')),
+        findsOneWidget,
+      );
+      expect(
+        find.byKey(const ValueKey<String>('learn-missing-card-p1')),
+        findsNothing,
+      );
+
+      slowCatalog.nextFetch.completeError(
+        const LearningStorageException('Catalog load failed'),
+      );
+      await tester.pumpAndSettle();
+
+      expect(
+        find.byKey(const ValueKey<String>('learn-error-state')),
+        findsOneWidget,
+      );
+      expect(
+        find.byKey(const ValueKey<String>('learn-missing-card-p1')),
+        findsNothing,
+      );
+
+      slowCatalog.nextFetch = Completer<List<Piece>>()
+        ..complete(<Piece>[_piece('p1', 'Ode to Joy')]);
+      await tester.tap(
+        find.byKey(const ValueKey<String>('learn-error-retry-button')),
+      );
+      await tester.pumpAndSettle();
+
+      expect(
+        find.byKey(const ValueKey<String>('learn-continue-card')),
+        findsOneWidget,
+      );
+      expect(
+        find.byKey(const ValueKey<String>('learn-missing-card-p1')),
+        findsNothing,
+      );
+    },
+  );
 }

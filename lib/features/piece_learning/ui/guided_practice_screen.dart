@@ -63,12 +63,9 @@ class _GuidedPracticeScreenState extends ConsumerState<GuidedPracticeScreen> {
       (prev, next) {
         if (prev?.pendingCoachResult == null &&
             next.pendingCoachResult != null &&
-            !_isPresentingSheet) {
-          WidgetsBinding.instance.addPostFrameCallback((_) {
-            if (mounted) {
-              unawaited(_presentCoachSheet(next));
-            }
-          });
+            !_isPresentingSheet &&
+            _modalPauseDepth == 0) {
+          _schedulePendingCoachIfNeeded();
         }
       },
     );
@@ -329,6 +326,26 @@ class _GuidedPracticeScreenState extends ConsumerState<GuidedPracticeScreen> {
     ref
         .read(learningSessionControllerProvider(_sessionKey).notifier)
         .setModalPaused(false);
+    _schedulePendingCoachIfNeeded();
+  }
+
+  void _schedulePendingCoachIfNeeded() {
+    if (!mounted || _isPresentingSheet || _modalPauseDepth > 0) {
+      return;
+    }
+    final latest = ref.read(learningSessionControllerProvider(_sessionKey));
+    if (latest.pendingCoachResult == null || latest.loadError != null) {
+      return;
+    }
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || _isPresentingSheet || _modalPauseDepth > 0) {
+        return;
+      }
+      final current = ref.read(learningSessionControllerProvider(_sessionKey));
+      if (current.pendingCoachResult != null && current.loadError == null) {
+        unawaited(_presentCoachSheet(current));
+      }
+    });
   }
 
   Future<void> _presentCoachSheet(LearningSessionState sessionState) async {
@@ -377,6 +394,7 @@ class _GuidedPracticeScreenState extends ConsumerState<GuidedPracticeScreen> {
       );
     } finally {
       _isPresentingSheet = false;
+      _schedulePendingCoachIfNeeded();
     }
   }
 
@@ -402,18 +420,25 @@ class _GuidedPracticeScreenState extends ConsumerState<GuidedPracticeScreen> {
         onAfterModal: _restoreAfterModal,
       );
     } finally {
-      if (ownsGuard) _isPresentingSheet = false;
+      if (ownsGuard) {
+        _isPresentingSheet = false;
+        _schedulePendingCoachIfNeeded();
+      }
     }
   }
 
   Future<void> _openMidiScreen() async {
+    if (_isPresentingSheet) return;
+    _isPresentingSheet = true;
     _pauseBeforeModal();
     try {
       await Navigator.of(context).push<void>(
         MaterialPageRoute<void>(builder: (_) => const MidiConnectionScreen()),
       );
     } finally {
+      _isPresentingSheet = false;
       _restoreAfterModal();
+      _schedulePendingCoachIfNeeded();
     }
   }
 

@@ -71,14 +71,27 @@ final class LearningTelemetrySession {
     required void Function() onCompleteScope,
     required void Function() onResetTelemetry,
   }) {
+    final restarted =
+        next.restartCount > (prev?.restartCount ?? next.restartCount);
+    if (restarted) {
+      pendingScopeCompletion = false;
+      onResetTelemetry();
+      return;
+    }
+    final holdCompleted =
+        next.completedHoldsCount >
+        (prev?.completedHoldsCount ?? next.completedHoldsCount);
     if (pendingScopeCompletion && !next.isShowingCorrect) {
       pendingScopeCompletion = false;
-      onCompleteScope();
-      return;
+      if (holdCompleted) {
+        onCompleteScope();
+        return;
+      }
     }
     if (prev?.activeSliceOrdinal != next.activeSliceOrdinal &&
         !next.isShowingCorrect) {
-      if (next.completedSlicesCount > (prev?.completedSlicesCount ?? 0)) {
+      if (next.completedSlicesCount > (prev?.completedSlicesCount ?? 0) &&
+          holdCompleted) {
         telemetry.onSliceActivated(
           next.activeSliceOrdinal,
           nowMs: practiceClockMs(),

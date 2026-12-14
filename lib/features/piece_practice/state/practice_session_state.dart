@@ -40,6 +40,8 @@ final class PracticeSessionState {
     this.loopRange,
     List<StaffNote> wrongPlayedNotes = const <StaffNote>[],
     this.completedSlicesCount = 0,
+    this.completedHoldsCount = 0,
+    this.restartCount = 0,
     this.isShowingCorrect = false,
   }) : wrongPlayedNotes = List<StaffNote>.unmodifiable(wrongPlayedNotes);
 
@@ -59,6 +61,8 @@ final class PracticeSessionState {
   final MeasureLoopRange? loopRange;
   final List<StaffNote> wrongPlayedNotes;
   final int completedSlicesCount;
+  final int completedHoldsCount;
+  final int restartCount;
   final bool isShowingCorrect;
 
   PracticeSessionState copyWith({
@@ -67,6 +71,8 @@ final class PracticeSessionState {
     MeasureLoopRange? loopRange,
     List<StaffNote>? wrongPlayedNotes,
     int? completedSlicesCount,
+    int? completedHoldsCount,
+    int? restartCount,
     bool? isShowingCorrect,
   }) {
     return PracticeSessionState(
@@ -75,6 +81,8 @@ final class PracticeSessionState {
       loopRange: loopRange ?? this.loopRange,
       wrongPlayedNotes: wrongPlayedNotes ?? this.wrongPlayedNotes,
       completedSlicesCount: completedSlicesCount ?? this.completedSlicesCount,
+      completedHoldsCount: completedHoldsCount ?? this.completedHoldsCount,
+      restartCount: restartCount ?? this.restartCount,
       isShowingCorrect: isShowingCorrect ?? this.isShowingCorrect,
     );
   }
@@ -92,6 +100,8 @@ final class PracticeSessionState {
           ? PracticeSessionStatus.noPlayableNotes
           : PracticeSessionStatus.active,
       loopRange: loopRange,
+      completedHoldsCount: completedHoldsCount,
+      restartCount: restartCount + 1,
     );
   }
 
@@ -175,6 +185,7 @@ final class PracticeSessionState {
             score,
             handMode,
             nextCompleted: completedSlicesCount + 1,
+            nextCompletedHolds: completedHoldsCount + 1,
           ),
           matched: true,
         );
@@ -182,7 +193,11 @@ final class PracticeSessionState {
   }
 
   /// Completes a green matched hold by advancing to the next slice or completion.
-  PracticeSessionState completeMatchHold(Score score, HandMode handMode) {
+  PracticeSessionState completeMatchHold(
+    Score score,
+    HandMode handMode, {
+    bool countHoldCompletion = true,
+  }) {
     if (!isShowingCorrect || activeSliceOrdinal == null) {
       return this;
     }
@@ -190,6 +205,7 @@ final class PracticeSessionState {
       score,
       handMode,
       nextCompleted: completedSlicesCount,
+      nextCompletedHolds: completedHoldsCount + (countHoldCompletion ? 1 : 0),
     );
   }
 
@@ -197,6 +213,7 @@ final class PracticeSessionState {
     Score score,
     HandMode handMode, {
     required int nextCompleted,
+    required int nextCompletedHolds,
   }) {
     final nextOrdinal = ScorePracticeNavigator.nextPlayableOrdinal(
       score,
@@ -209,6 +226,7 @@ final class PracticeSessionState {
         activeSliceOrdinal: nextOrdinal,
         wrongPlayedNotes: const <StaffNote>[],
         completedSlicesCount: nextCompleted,
+        completedHoldsCount: nextCompletedHolds,
         isShowingCorrect: false,
       );
     }
@@ -225,12 +243,15 @@ final class PracticeSessionState {
             : PracticeSessionStatus.active,
         loopRange: loopRange,
         completedSlicesCount: nextCompleted,
+        completedHoldsCount: nextCompletedHolds,
+        restartCount: restartCount,
       );
     }
     return copyWith(
       status: PracticeSessionStatus.completed,
       wrongPlayedNotes: const <StaffNote>[],
       completedSlicesCount: nextCompleted,
+      completedHoldsCount: nextCompletedHolds,
       isShowingCorrect: false,
     );
   }
@@ -275,6 +296,8 @@ final class PracticeSessionState {
           : PracticeSessionStatus.active,
       loopRange: nextLoop,
       completedSlicesCount: completedSlicesCount,
+      completedHoldsCount: completedHoldsCount,
+      restartCount: restartCount,
     );
   }
 
@@ -287,6 +310,8 @@ final class PracticeSessionState {
             other.loopRange == loopRange &&
             _listEquals(other.wrongPlayedNotes, wrongPlayedNotes) &&
             other.completedSlicesCount == completedSlicesCount &&
+            other.completedHoldsCount == completedHoldsCount &&
+            other.restartCount == restartCount &&
             other.isShowingCorrect == isShowingCorrect);
   }
 
@@ -297,6 +322,8 @@ final class PracticeSessionState {
     loopRange,
     Object.hashAll(wrongPlayedNotes),
     completedSlicesCount,
+    completedHoldsCount,
+    restartCount,
     isShowingCorrect,
   );
 }

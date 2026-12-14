@@ -141,13 +141,20 @@ class PiecePracticeController extends Notifier<PracticeSessionState> {
       return;
     }
     final handMode = ref.read(practiceHandModeProvider);
-    final base = _flushPendingHold(handMode);
+    final base = _flushPendingHold(handMode, countHoldCompletion: false);
     _coalescer.resetActivePrompt();
     state = base.withLoopRange(arg.score, range, handMode);
   }
 
   void _moveCursorTo(int? ordinal) {
     if (ordinal == null) {
+      if (state.isShowingCorrect) {
+        _coalescer.resetActivePrompt();
+        state = state.copyWith(
+          isShowingCorrect: false,
+          wrongPlayedNotes: const <StaffNote>[],
+        );
+      }
       return;
     }
     _coalescer.resetActivePrompt();
@@ -189,7 +196,10 @@ class PiecePracticeController extends Notifier<PracticeSessionState> {
     }, fireImmediately: true);
     ref.listen<HandMode>(practiceHandModeProvider, (previous, next) {
       if (previous != next && ref.mounted) {
-        final base = _flushPendingHold(previous ?? next);
+        final base = _flushPendingHold(
+          previous ?? next,
+          countHoldCompletion: false,
+        );
         _coalescer.resetActivePrompt();
         state = base.withHandMode(arg.score, next);
       }
@@ -278,9 +288,16 @@ class PiecePracticeController extends Notifier<PracticeSessionState> {
     }
   }
 
-  PracticeSessionState _flushPendingHold(HandMode handMode) {
+  PracticeSessionState _flushPendingHold(
+    HandMode handMode, {
+    bool countHoldCompletion = true,
+  }) {
     _cancelCorrectHoldTimer();
-    return state.completeMatchHold(arg.score, handMode);
+    return state.completeMatchHold(
+      arg.score,
+      handMode,
+      countHoldCompletion: countHoldCompletion,
+    );
   }
 
   void _onCorrectHoldComplete() {

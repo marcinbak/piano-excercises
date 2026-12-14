@@ -37,31 +37,36 @@ Map<String, Object?> planInsertMap(LearningPlan plan) {
 
 /// Deserializes one `learning_plans` row into a [LearningPlan].
 LearningPlan planFromSqlRow(Map<String, Object?> row) {
-  final rawHand = row['hand_override'] as String?;
-  final rawTolerance = row['tempo_tolerance'] as String?;
+  const table = 'learning_plans';
+  final rawHand = _optionalString(row, 'hand_override', table);
+  final rawTolerance = _optionalString(row, 'tempo_tolerance', table);
   return LearningPlan(
-    id: row['id']! as String,
-    pieceId: row['piece_id']! as String,
-    activeVariantId: row['active_variant_id']! as String,
-    activeStageKey: row['active_stage_key']! as String,
-    activeSectionKey: row['active_section_key']! as String,
+    id: requireLearningSqlString(row, 'id', table),
+    pieceId: requireLearningSqlString(row, 'piece_id', table),
+    activeVariantId: requireLearningSqlString(row, 'active_variant_id', table),
+    activeStageKey: requireLearningSqlString(row, 'active_stage_key', table),
+    activeSectionKey: requireLearningSqlString(
+      row,
+      'active_section_key',
+      table,
+    ),
     activeMode: _enumByNameOr(
       LearningMode.values,
-      row['active_mode'] as String?,
+      requireLearningSqlString(row, 'active_mode', table),
       LearningMode.wait,
     ),
     handOverride: rawHand == null
         ? null
         : _enumByNameOrNull(LearningHandScope.values, rawHand),
-    weakStartMeasureIndex: row['weak_start_measure'] as int?,
-    weakEndMeasureIndex: row['weak_end_measure'] as int?,
-    weakSectionKey: row['weak_section_key'] as String?,
+    weakStartMeasureIndex: _optionalInt(row, 'weak_start_measure', table),
+    weakEndMeasureIndex: _optionalInt(row, 'weak_end_measure', table),
+    weakSectionKey: _optionalString(row, 'weak_section_key', table),
     tempoTolerance: rawTolerance == null
         ? null
         : _enumByNameOrNull(TimingTolerancePreset.values, rawTolerance),
-    tempoSpeedPercent: row['tempo_speed_percent'] as int?,
-    createdAtMs: row['created_at_ms']! as int,
-    updatedAtMs: row['updated_at_ms']! as int,
+    tempoSpeedPercent: _optionalInt(row, 'tempo_speed_percent', table),
+    createdAtMs: _requireInt(row, 'created_at_ms', table),
+    updatedAtMs: _requireInt(row, 'updated_at_ms', table),
   );
 }
 
@@ -87,21 +92,22 @@ Map<String, Object?> masteryToSqlMap(SectionMasteryRecord record) {
 
 /// Deserializes one `section_mastery` row.
 SectionMasteryRecord masteryFromSqlRow(Map<String, Object?> row) {
+  const table = 'section_mastery';
   return SectionMasteryRecord(
-    planId: row['plan_id']! as String,
-    variantId: row['variant_id']! as String,
-    stageKey: row['stage_key']! as String,
-    sectionKey: row['section_key']! as String,
-    startMeasureIndex: row['start_measure_index']! as int,
-    endMeasureIndex: row['end_measure_index']! as int,
-    cleanPassStreak: row['clean_pass_streak']! as int,
-    isMastered: (row['is_mastered']! as int) != 0,
-    bestAccuracy: (row['best_accuracy']! as num).toDouble(),
-    bestStallCount: row['best_stall_count'] as int?,
-    attemptsCount: row['attempts_count']! as int,
-    bestTempoSpeedPercent: row['best_tempo_speed_percent'] as int?,
-    bestTimingAccuracy: (row['best_timing_accuracy'] as num?)?.toDouble(),
-    updatedAtMs: row['updated_at_ms']! as int,
+    planId: requireLearningSqlString(row, 'plan_id', table),
+    variantId: requireLearningSqlString(row, 'variant_id', table),
+    stageKey: requireLearningSqlString(row, 'stage_key', table),
+    sectionKey: requireLearningSqlString(row, 'section_key', table),
+    startMeasureIndex: _requireInt(row, 'start_measure_index', table),
+    endMeasureIndex: _requireInt(row, 'end_measure_index', table),
+    cleanPassStreak: _requireInt(row, 'clean_pass_streak', table),
+    isMastered: _requireInt(row, 'is_mastered', table) != 0,
+    bestAccuracy: _requireDouble(row, 'best_accuracy', table),
+    bestStallCount: _optionalInt(row, 'best_stall_count', table),
+    attemptsCount: _requireInt(row, 'attempts_count', table),
+    bestTempoSpeedPercent: _optionalInt(row, 'best_tempo_speed_percent', table),
+    bestTimingAccuracy: _optionalDouble(row, 'best_timing_accuracy', table),
+    updatedAtMs: _requireInt(row, 'updated_at_ms', table),
   );
 }
 
@@ -164,21 +170,30 @@ Map<String, Object?> mistakeEventToSqlMap(PracticeMistakeEvent event) {
 
 /// Deserializes one `practice_mistake_events` row.
 PracticeMistakeEvent mistakeEventFromSqlRow(Map<String, Object?> row) {
+  const table = 'practice_mistake_events';
   return PracticeMistakeEvent(
-    id: row['id']! as String,
-    planId: row['plan_id']! as String,
-    pieceId: row['piece_id']! as String,
-    variantId: row['variant_id']! as String,
-    stageKey: row['stage_key']! as String,
-    sectionKey: row['section_key']! as String,
-    measureIndex: row['measure_index']! as int,
-    sliceIndex: row['slice_index']! as int,
-    clef: _enumByNameOr(Clef.values, row['clef'] as String?, Clef.treble),
-    expectedMidiNotes: _decodeMidiList(row['expected_midi_notes']! as String),
-    playedMidiNotes: _decodeMidiList(row['played_midi_notes']! as String),
-    hesitationMs: row['hesitation_ms']! as int,
-    timingOffsetMs: row['timing_offset_ms'] as int?,
-    occurredAtMs: row['occurred_at_ms']! as int,
+    id: requireLearningSqlString(row, 'id', table),
+    planId: requireLearningSqlString(row, 'plan_id', table),
+    pieceId: requireLearningSqlString(row, 'piece_id', table),
+    variantId: requireLearningSqlString(row, 'variant_id', table),
+    stageKey: requireLearningSqlString(row, 'stage_key', table),
+    sectionKey: requireLearningSqlString(row, 'section_key', table),
+    measureIndex: _requireInt(row, 'measure_index', table),
+    sliceIndex: _requireInt(row, 'slice_index', table),
+    clef: _enumByNameOr(
+      Clef.values,
+      requireLearningSqlString(row, 'clef', table),
+      Clef.treble,
+    ),
+    expectedMidiNotes: _decodeMidiList(
+      requireLearningSqlString(row, 'expected_midi_notes', table),
+    ),
+    playedMidiNotes: _decodeMidiList(
+      requireLearningSqlString(row, 'played_midi_notes', table),
+    ),
+    hesitationMs: _requireInt(row, 'hesitation_ms', table),
+    timingOffsetMs: _optionalInt(row, 'timing_offset_ms', table),
+    occurredAtMs: _requireInt(row, 'occurred_at_ms', table),
   );
 }
 
@@ -208,13 +223,87 @@ Future<Map<String, Map<String, SectionMasteryRecord>>> loadMasteryByPlan(
   return grouped;
 }
 
+/// Validates a required non-null `String` column in a SQLite [row].
+String requireLearningSqlString(
+  Map<String, Object?> row,
+  String column,
+  String table,
+) {
+  final value = row[column];
+  if (value is String) {
+    return value;
+  }
+  throw LearningStorageException(
+    'Malformed $table row: expected String for "$column", got ${value.runtimeType}.',
+  );
+}
+
+String? _optionalString(Map<String, Object?> row, String column, String table) {
+  final value = row[column];
+  if (value == null || value is String) {
+    return value as String?;
+  }
+  throw LearningStorageException(
+    'Malformed $table row: expected String? for "$column", got ${value.runtimeType}.',
+  );
+}
+
+int _requireInt(Map<String, Object?> row, String column, String table) {
+  final value = row[column];
+  if (value is int) {
+    return value;
+  }
+  throw LearningStorageException(
+    'Malformed $table row: expected int for "$column", got ${value.runtimeType}.',
+  );
+}
+
+int? _optionalInt(Map<String, Object?> row, String column, String table) {
+  final value = row[column];
+  if (value == null || value is int) {
+    return value as int?;
+  }
+  throw LearningStorageException(
+    'Malformed $table row: expected int? for "$column", got ${value.runtimeType}.',
+  );
+}
+
+double _requireDouble(Map<String, Object?> row, String column, String table) {
+  final value = row[column];
+  if (value is num) {
+    return value.toDouble();
+  }
+  throw LearningStorageException(
+    'Malformed $table row: expected num for "$column", got ${value.runtimeType}.',
+  );
+}
+
+double? _optionalDouble(Map<String, Object?> row, String column, String table) {
+  final value = row[column];
+  if (value == null) {
+    return null;
+  }
+  if (value is num) {
+    return value.toDouble();
+  }
+  throw LearningStorageException(
+    'Malformed $table row: expected num? for "$column", got ${value.runtimeType}.',
+  );
+}
+
 List<int> _decodeMidiList(String rawJson) {
   try {
     final decoded = jsonDecode(rawJson);
     if (decoded is! List<Object?>) {
       throw const FormatException('Expected JSON array of ints.');
     }
-    return <int>[for (final value in decoded) (value! as num).toInt()];
+    return <int>[
+      for (final value in decoded)
+        if (value is num)
+          value.toInt()
+        else
+          throw FormatException('Invalid MIDI entry: $value'),
+    ];
   } on Object catch (error) {
     throw LearningStorageException(
       'Corrupt MIDI note list payload in mistake log: $error',

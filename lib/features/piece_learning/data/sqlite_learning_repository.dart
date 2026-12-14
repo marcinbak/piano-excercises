@@ -176,6 +176,24 @@ final class SqliteLearningRepository implements LearningRepository {
           );
         }
         await batch.commit(noResult: true);
+        final touchedPieceIds = <String>{
+          for (final event in events) event.pieceId,
+        };
+        for (final pieceId in touchedPieceIds) {
+          await txn.rawDelete(
+            '''
+DELETE FROM practice_mistake_events
+WHERE piece_id = ?
+  AND id NOT IN (
+    SELECT id FROM practice_mistake_events
+    WHERE piece_id = ?
+    ORDER BY occurred_at_ms DESC, rowid DESC
+    LIMIT ?
+  )
+''',
+            <Object?>[pieceId, pieceId, learningMaxStoredMistakesPerPiece],
+          );
+        }
       }),
     );
   }
@@ -211,7 +229,11 @@ final class SqliteLearningRepository implements LearningRepository {
       if (planRows.isEmpty) {
         return;
       }
-      final planId = planRows.first['id']! as String;
+      final planId = requireLearningSqlString(
+        planRows.first,
+        'id',
+        'learning_plans',
+      );
       await txn.delete(
         'section_mastery',
         where: 'plan_id = ?',

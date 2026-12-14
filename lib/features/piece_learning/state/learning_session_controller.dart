@@ -163,18 +163,23 @@ class LearningSessionController extends Notifier<LearningSessionState> {
     if (coach == null) {
       return;
     }
-    _session.coachPaused = false;
     final nextStage = coach.targetStage;
-    final nextWhiteKeys = nextStage.stageKey == state.activeStage?.stageKey
+    final sameStage = nextStage.stageKey == state.activeStage?.stageKey;
+    final nextWhiteKeys = sameStage
         ? state.whiteKeysEnabled
         : (nextStage.keyMode == LearningKeyMode.naturalKey);
+    final nextHandScope =
+        overrideHand ??
+        (sameStage ? state.activeHandScope : nextStage.handScope);
     await _transition(
       stage: nextStage,
       section: coach.targetSection,
-      handScope: overrideHand ?? nextStage.handScope,
+      handScope: nextHandScope,
       whiteKeys: nextWhiteKeys,
-      explicitHandOverride: overrideHand,
-      clearHandOverride: overrideHand == null,
+      explicitHandOverride:
+          overrideHand ??
+          (sameStage ? state.snapshot?.plan.handOverride : null),
+      clearHandOverride: overrideHand == null && !sameStage,
       clearPendingCoach: true,
     );
   }
@@ -210,7 +215,6 @@ class LearningSessionController extends Notifier<LearningSessionState> {
       if (!ref.mounted) {
         return;
       }
-      _session.coachPaused = false;
       final fresh = await ref
           .read(learningRepositoryProvider)
           .getPlanForPiece(state.piece.id);
@@ -231,6 +235,10 @@ class LearningSessionController extends Notifier<LearningSessionState> {
         clearPendingCoach: true,
         ignoreLock: true,
       );
+    } on Object catch (error) {
+      if (ref.mounted) {
+        state = state.copyWith(loadError: error);
+      }
     } finally {
       if (ref.mounted) {
         state = state.copyWith(isTransitioning: false);
@@ -331,6 +339,10 @@ class LearningSessionController extends Notifier<LearningSessionState> {
         onBindPracticeKey: _bindPracticeController,
         clearPendingCoach: clearPendingCoach,
       );
+    } on Object catch (error) {
+      if (ref.mounted) {
+        state = state.copyWith(loadError: error);
+      }
     } finally {
       if (ref.mounted) {
         state = state.copyWith(isTransitioning: false);
@@ -422,6 +434,13 @@ class LearningSessionController extends Notifier<LearningSessionState> {
         pendingCoachResult: result.coachResult,
       );
       _session.syncRouteAndTelemetryPaused(ref);
+    } on Object catch (error) {
+      if (ref.mounted) {
+        _session.coachPaused = false;
+        _session.pendingScopeCompletion = false;
+        state = state.copyWith(loadError: error);
+        _session.syncRouteAndTelemetryPaused(ref);
+      }
     } finally {
       _isCompletingRun = false;
     }

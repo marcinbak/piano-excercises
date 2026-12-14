@@ -132,8 +132,39 @@ final class InMemoryLearningRepository implements LearningRepository {
           'Cannot log mistake for unknown plan ${event.planId}.',
         );
       }
+      _mistakes.removeWhere((existing) => existing.id == event.id);
       _mistakes.add(event);
     }
+    final touchedPieceIds = <String>{for (final event in events) event.pieceId};
+    for (final pieceId in touchedPieceIds) {
+      _pruneMistakesForPiece(pieceId);
+    }
+  }
+
+  void _pruneMistakesForPiece(String pieceId) {
+    final matching = <(int index, PracticeMistakeEvent event)>[
+      for (var i = 0; i < _mistakes.length; i += 1)
+        if (_mistakes[i].pieceId == pieceId) (i, _mistakes[i]),
+    ];
+    if (matching.length <= learningMaxStoredMistakesPerPiece) {
+      return;
+    }
+    matching.sort((a, b) {
+      final timeCmp = b.$2.occurredAtMs.compareTo(a.$2.occurredAtMs);
+      return timeCmp != 0 ? timeCmp : b.$1.compareTo(a.$1);
+    });
+    final dropIndices = <int>{
+      for (final item in matching.skip(learningMaxStoredMistakesPerPiece))
+        item.$1,
+    };
+    var writeIdx = 0;
+    for (var readIdx = 0; readIdx < _mistakes.length; readIdx += 1) {
+      if (!dropIndices.contains(readIdx)) {
+        _mistakes[writeIdx] = _mistakes[readIdx];
+        writeIdx += 1;
+      }
+    }
+    _mistakes.length = writeIdx;
   }
 
   @override

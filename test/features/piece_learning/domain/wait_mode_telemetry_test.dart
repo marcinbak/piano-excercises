@@ -140,5 +140,32 @@ void main() {
       expect(summary.accuracy, closeTo(0.25, 0.001));
       expect(summary.isCleanPass, isFalse);
     });
+
+    test('caps logged mistakes per run at maxMistakesPerRun while keeping accuracy count', () {
+      final telemetry = WaitModeTelemetry();
+      telemetry.startRun(
+        expectedSliceCount: 1,
+        nowMs: 0,
+        initialSliceOrdinal: 0,
+      );
+      for (var i = 0; i < 250; i += 1) {
+        telemetry.recordSample(
+          _sample(
+            ordinal: 0,
+            measureIndex: 0,
+            timestampMs: 100 + i * 10,
+            isMatch: false,
+            isWrong: true,
+          ),
+        );
+      }
+
+      final summary = telemetry.summarize();
+      expect(summary.wrongNotesCount, 250);
+      expect(
+        summary.mistakes,
+        hasLength(WaitModeTelemetry.defaultMaxMistakesPerRun),
+      );
+    });
   });
 }

@@ -204,7 +204,11 @@ persistCompletedWaitModeRun(
     activeSection: section,
     currentHandScope: handScope,
     summary: summary,
-    existingMastery: stageMastery[section.sectionKey],
+    existingMastery: snapshot.masteryFor(
+      stage.variantId,
+      stage.stageKey,
+      section.sectionKey,
+    ),
     stageMasteryBySectionKey: stageMastery,
     allStages: stages,
     nowMs: nowMs,

@@ -77,6 +77,13 @@ void writeMusicXmlMeasure(
       );
       _writeStaff(builder, staffSpec, staff: 1, emitTrailingBackup: true);
       _writeStaff(builder, staffSpec, staff: 2, emitTrailingBackup: false);
+      if (measure.endsWithDoubleBarline) {
+        builder.element(
+          'barline',
+          attributes: const <String, String>{'location': 'right'},
+          nest: () => builder.element('bar-style', nest: 'light-light'),
+        );
+      }
     },
   );
 }

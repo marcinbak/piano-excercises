@@ -1,5 +1,8 @@
 import 'package:piano_exercises/features/piece_learning/domain/learning_models.dart';
 
+/// Maximum persisted mistake events retained per piece after pruning.
+const int learningMaxStoredMistakesPerPiece = 500;
+
 /// Persistence exception thrown by [LearningRepository] implementations.
 final class LearningStorageException implements Exception {
   const LearningStorageException(this.message, {this.cause});

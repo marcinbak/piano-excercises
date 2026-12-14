@@ -210,5 +210,23 @@ void main() {
       expect(lhStage.sections, hasLength(1));
       expect(lhStage.sections.single.label, 'Bars 5–8');
     });
+
+    test('returns no stages for a zero-measure score', () {
+      final emptyScore = Score(
+        title: 'Empty',
+        scale: Scale.fromKeySignature(KeySignature.cMajor),
+        timeSignature: TimeSignature.common,
+        measures: const <ScoreMeasure>[],
+      );
+      final stages = StageLadderBuilder.build(<LearningStageVariantInput>[
+        LearningStageVariantInput(
+          variantId: 'v1',
+          difficultyTier: 1,
+          variantLabel: 'Empty',
+          score: emptyScore,
+        ),
+      ]);
+      expect(stages, isEmpty);
+    });
   });
 }
