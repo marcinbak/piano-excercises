@@ -26,6 +26,14 @@ export 'domain/learning_repository.dart'
     show LearningRepository, LearningStorageException;
 export 'domain/phrase_chunker.dart' show PhraseChunker;
 export 'domain/stage_ladder_builder.dart' show StageLadderBuilder;
+export 'domain/tempo_ramp_coach.dart'
+    show
+        TempoCoachActionKind,
+        TempoCoachDetails,
+        TempoLoopMeasureStats,
+        TempoLoopMistake,
+        TempoLoopSummary,
+        TempoRampCoach;
 export 'domain/wait_mode_telemetry.dart'
     show
         MeasureTelemetryStats,

@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:piano_exercises/features/catalog/catalog.dart';
 import 'package:piano_exercises/features/piece_practice/domain/hand_mode.dart';
 import 'package:piano_exercises/features/piece_practice/domain/score_practice_navigator.dart';
+import 'package:piano_exercises/features/piece_practice/domain/timing_tolerance.dart';
 import 'package:piano_exercises/features/piece_practice/state/piece_practice_controller.dart';
 import 'package:piano_exercises/features/piece_practice/state/practice_session_state.dart';
 import 'package:piano_exercises/features/piece_practice/ui/piece_practice_status_banner.dart';
@@ -10,6 +11,7 @@ import 'package:piano_exercises/features/piece_practice/ui/piece_score_header_ba
 import 'package:piano_exercises/features/piece_practice/ui/piece_score_viewport.dart';
 import 'package:piano_exercises/features/piece_practice/ui/score_notation_mapper.dart';
 import 'package:piano_exercises/shared/music/music.dart';
+import 'package:piano_exercises/shared/theme/theme.dart';
 import 'package:smufl_notation/smufl_notation.dart';
 
 /// Snapshot passed from [PieceScoreScreen] to body and header helpers.
@@ -38,6 +40,15 @@ final class PiecePracticeBodyConfig {
     this.playbackSliceIndex,
     this.onStopPlayback,
     this.staticWrongOverlays = const <WrongNoteOverlay>[],
+    this.isTempoMode = false,
+    this.tempoActiveSliceIndex,
+    this.sliceHitGrades = const <int, TimingHitGrade>{},
+    this.tempoWrongSliceIndex,
+    this.tempoWrongPlayedNotes = const <StaffNote>[],
+    this.countInBeatLabel,
+    this.tempoCompleted = false,
+    this.tempoSummaryText,
+    this.onRestartTempo,
   });
 
   final bool isCompactHeight;
@@ -46,6 +57,15 @@ final class PiecePracticeBodyConfig {
   final int? playbackSliceIndex;
   final VoidCallback? onStopPlayback;
   final List<WrongNoteOverlay> staticWrongOverlays;
+  final bool isTempoMode;
+  final int? tempoActiveSliceIndex;
+  final Map<int, TimingHitGrade> sliceHitGrades;
+  final int? tempoWrongSliceIndex;
+  final List<StaffNote> tempoWrongPlayedNotes;
+  final String? countInBeatLabel;
+  final bool tempoCompleted;
+  final String? tempoSummaryText;
+  final VoidCallback? onRestartTempo;
 }
 
 /// Renders loading, retry error, status banner, and interactive score viewport.
@@ -90,18 +110,28 @@ class PiecePracticeBody extends StatelessWidget {
         ? score.slices[activeOrdinal].sliceIndex
         : null;
     final isPlayingBack = config.playbackSliceIndex != null;
-    final activeSliceIndex = config.playbackSliceIndex ?? practiceSliceIndex;
+    final activeSliceIndex =
+        config.playbackSliceIndex ??
+        (config.isTempoMode
+            ? config.tempoActiveSliceIndex
+            : practiceSliceIndex);
+    final wrongSliceIdx = config.isTempoMode
+        ? config.tempoWrongSliceIndex
+        : practiceSliceIndex;
+    final activeWrongNotes = config.isTempoMode
+        ? config.tempoWrongPlayedNotes
+        : activeSession.wrongPlayedNotes;
     final wrongOverlays = <WrongNoteOverlay>[
       ...config.staticWrongOverlays,
       if (!isPlayingBack &&
-          practiceSliceIndex != null &&
-          activeSession.wrongPlayedNotes.isNotEmpty)
+          wrongSliceIdx != null &&
+          activeWrongNotes.isNotEmpty)
         ...ScoreNotationMapper.mapWrongNoteOverlays(
-          sliceIndex: practiceSliceIndex,
-          wrongNotes: activeSession.wrongPlayedNotes,
+          sliceIndex: wrongSliceIdx,
+          wrongNotes: activeWrongNotes,
           activeKeySignature: ScorePracticeNavigator.activeKeySignatureAtSlice(
             score,
-            practiceSliceIndex,
+            wrongSliceIdx,
           ),
         ),
     ];
@@ -109,14 +139,21 @@ class PiecePracticeBody extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: <Widget>[
-        PiecePracticeStatusBanner(
-          status: activeSession.status,
-          onRestart: () {
-            config.onStopPlayback?.call();
-            controller.restart();
-          },
-          isCompact: config.isCompactHeight,
-        ),
+        if (!config.isTempoMode)
+          PiecePracticeStatusBanner(
+            status: activeSession.status,
+            onRestart: () {
+              config.onStopPlayback?.call();
+              controller.restart();
+            },
+            isCompact: config.isCompactHeight,
+          )
+        else if (config.tempoCompleted && config.onRestartTempo != null)
+          _TempoCompletionBanner(
+            summaryText: config.tempoSummaryText ?? 'Tempo run complete!',
+            onRestart: config.onRestartTempo!,
+            isCompact: config.isCompactHeight,
+          ),
         Expanded(
           child: Padding(
             padding: EdgeInsets.all(config.isCompactHeight ? 6 : 12),
@@ -124,15 +161,25 @@ class PiecePracticeBody extends StatelessWidget {
               score: score,
               activeSliceIndex: activeSliceIndex,
               matchedSliceIndex:
-                  (!isPlayingBack && activeSession.isShowingCorrect)
+                  (!isPlayingBack &&
+                      !config.isTempoMode &&
+                      activeSession.isShowingCorrect)
                   ? practiceSliceIndex
                   : null,
               handMode: handMode,
               wrongNoteOverlays: wrongOverlays,
-              onSliceTapped: (tappedSliceIndex) {
-                config.onStopPlayback?.call();
-                _onSliceTapped(score, controller, tappedSliceIndex);
-              },
+              sliceHitGrades: config.isTempoMode
+                  ? ScoreNotationMapper.mapHitGrades(config.sliceHitGrades)
+                  : const <int, SliceHitGrade>{},
+              countInBeatLabel: (!isPlayingBack && config.isTempoMode)
+                  ? config.countInBeatLabel
+                  : null,
+              onSliceTapped: config.isTempoMode
+                  ? null
+                  : (tappedSliceIndex) {
+                      config.onStopPlayback?.call();
+                      _onSliceTapped(score, controller, tappedSliceIndex);
+                    },
             ),
           ),
         ),
@@ -239,6 +286,71 @@ PieceScoreCursorBarData buildPieceScoreCursorBarData({
           : null,
     ),
   );
+}
+
+class _TempoCompletionBanner extends StatelessWidget {
+  const _TempoCompletionBanner({
+    required this.summaryText,
+    required this.onRestart,
+    required this.isCompact,
+  });
+
+  final String summaryText;
+  final VoidCallback onRestart;
+  final bool isCompact;
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = context.semanticColors;
+    return Padding(
+      padding: EdgeInsets.fromLTRB(
+        isCompact ? AppSpacing.xs + 2 : AppSpacing.md,
+        isCompact ? AppSpacing.xs : AppSpacing.sm,
+        isCompact ? AppSpacing.xs + 2 : AppSpacing.md,
+        0,
+      ),
+      child: Container(
+        key: const ValueKey<String>('practice_tempo_completed_banner'),
+        padding: const EdgeInsets.symmetric(
+          horizontal: AppSpacing.md,
+          vertical: AppSpacing.xs + 2,
+        ),
+        decoration: BoxDecoration(
+          color: tokens.success.withValues(alpha: 0.14),
+          borderRadius: BorderRadius.circular(AppRadii.control),
+          border: Border.all(color: tokens.success.withValues(alpha: 0.45)),
+        ),
+        child: Wrap(
+          spacing: AppSpacing.md,
+          runSpacing: AppSpacing.xs,
+          alignment: WrapAlignment.spaceBetween,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          children: <Widget>[
+            Row(
+              mainAxisSize: MainAxisSize.min,
+              children: <Widget>[
+                Icon(Icons.speed_rounded, size: 18, color: tokens.success),
+                const SizedBox(width: AppSpacing.sm),
+                Flexible(
+                  child: Text(
+                    summaryText,
+                    style: Theme.of(context).textTheme.bodyMedium
+                        ?.copyWith(color: tokens.success),
+                  ),
+                ),
+              ],
+            ),
+            FilledButton.icon(
+              key: const ValueKey<String>('practice_tempo_play_again_button'),
+              onPressed: onRestart,
+              icon: const Icon(Icons.replay_rounded, size: 18),
+              label: const Text('Play Again'),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
 }
 
 class _ScoreErrorView extends StatelessWidget {

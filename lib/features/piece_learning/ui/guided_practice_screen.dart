@@ -7,8 +7,7 @@ import 'package:piano_exercises/features/midi/midi.dart';
 import 'package:piano_exercises/features/piece_learning/state/learning_providers.dart';
 import 'package:piano_exercises/features/piece_learning/state/learning_session_controller.dart';
 import 'package:piano_exercises/features/piece_learning/state/learning_stage_mapper.dart';
-import 'package:piano_exercises/features/piece_learning/ui/guided_practice_banners.dart';
-import 'package:piano_exercises/features/piece_learning/ui/guided_practice_header.dart';
+import 'package:piano_exercises/features/piece_learning/ui/guided_practice_body.dart';
 import 'package:piano_exercises/features/piece_learning/ui/guided_practice_sheets.dart';
 import 'package:piano_exercises/features/piece_practice/piece_practice.dart';
 import 'package:piano_exercises/features/score_playback/score_playback.dart';
@@ -56,8 +55,6 @@ class _GuidedPracticeScreenState extends ConsumerState<GuidedPracticeScreen> {
     ref.listen<bool>(practiceRoutePausedProvider(_routeId), (_, _) {});
     ref.listen<bool>(practicePlaybackPausedProvider(_routeId), (_, _) {});
     ref.listen<HandMode>(practiceHandModeProvider, (_, _) {});
-    _listenPlaybackSync();
-
     ref.listen<LearningSessionState>(
       learningSessionControllerProvider(_sessionKey),
       (prev, next) {
@@ -69,12 +66,24 @@ class _GuidedPracticeScreenState extends ConsumerState<GuidedPracticeScreen> {
         }
       },
     );
-
     final sessionState = ref.watch(
       learningSessionControllerProvider(_sessionKey),
     );
     final controller = ref.read(
       learningSessionControllerProvider(_sessionKey).notifier,
+    );
+    final tempoKey = sessionState.tempoKey;
+    final tempoState = tempoKey == null
+        ? null
+        : ref.watch(tempoPracticeControllerProvider(tempoKey));
+    final tempoController = tempoKey == null
+        ? null
+        : ref.read(tempoPracticeControllerProvider(tempoKey).notifier);
+    listenGuidedPlaybackSync(
+      ref,
+      routeId: _routeId,
+      playbackId: _playbackId,
+      tempoKey: tempoKey,
     );
     final practiceKey = sessionState.practiceKey;
     final practiceState = practiceKey == null
@@ -104,6 +113,9 @@ class _GuidedPracticeScreenState extends ConsumerState<GuidedPracticeScreen> {
       practiceState: practiceState,
       practiceController: practiceController,
       playbackController: playbackController,
+      activeMode: sessionState.activeMode,
+      tempoState: tempoState,
+      tempoController: tempoController,
       onOpenLoopSheet:
           (activeScore == null ||
               activeScore.measures.isEmpty ||
@@ -123,6 +135,19 @@ class _GuidedPracticeScreenState extends ConsumerState<GuidedPracticeScreen> {
                 sessionState.activeStage!.sections.first,
               ),
             ),
+    );
+
+    final callbacks = GuidedPracticeBodyCallbacks(
+      isCompactHeight: isCompactHeight,
+      canStartPlayback: canStartPlayback,
+      onRemoveAndClose: () => unawaited(_removeAndClose()),
+      onOpenMidiScreen: () => unawaited(_openMidiScreen()),
+      onRotateQuarterTurn: () => setState(() {
+        final current =
+            _quarterTurns ?? defaultFullscreenQuarterTurns(screenSize);
+        _quarterTurns = (current + 1) % 4;
+      }),
+      onExitFullscreen: _exitFullscreen,
     );
 
     return PopScope(
@@ -174,135 +199,41 @@ class _GuidedPracticeScreenState extends ConsumerState<GuidedPracticeScreen> {
               ),
         body: SafeArea(
           child: _isFullscreen && activeScore != null && practiceState != null
-              ? PieceScoreFullscreenView(
+              ? GuidedFullscreenBody(
                   quarterTurns:
                       _quarterTurns ??
                       defaultFullscreenQuarterTurns(screenSize),
-                  isPlaying: playbackState.isPlaying,
-                  onTogglePlayback: playbackState.isPlaying
-                      ? playbackController.stop
-                      : (canStartPlayback
-                            ? () => startGuidedSectionPlayback(
-                                activeScore,
-                                handMode,
-                                sessionState.activeSection,
-                                playbackController,
-                              )
-                            : null),
-                  onRotateQuarterTurn: () => setState(() {
-                    final current =
-                        _quarterTurns ??
-                        defaultFullscreenQuarterTurns(screenSize);
-                    _quarterTurns = (current + 1) % 4;
-                  }),
-                  onExitFullscreen: _exitFullscreen,
-                  child: GuidedScoreArea(
-                    sessionState: sessionState,
-                    practiceState: practiceState,
-                    practiceController: practiceController,
-                    playbackSliceIndex: playbackState.isPlaying
-                        ? playbackState.activeSliceIndex
-                        : null,
-                    onRetry: controller.retryLoad,
-                    onStopPlayback: playbackController.stop,
-                    isCompact: true,
+                  activeScore: activeScore,
+                  sessionState: sessionState,
+                  controller: controller,
+                  practiceState: (
+                    state: practiceState,
+                    controller: practiceController,
+                    tempoState: tempoState,
                   ),
+                  playbackState: (
+                    state: playbackState,
+                    controller: playbackController,
+                  ),
+                  callbacks: callbacks,
                 )
-              : Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: <Widget>[
-                    if (sessionState.activeStage != null &&
-                        sessionState.activeSection != null &&
-                        sessionState.snapshot != null)
-                      GuidedPracticeHeader(
-                        sessionState: sessionState,
-                        currentMeasureNumber: currentGuidedMeasureNumber(
-                          activeScore,
-                          practiceState,
-                        ),
-                        isCompact: isCompactHeight,
-                        onSelectSection: (section) {
-                          playbackController.stop();
-                          unawaited(controller.selectSection(section));
-                        },
-                        onSelectHand: (hand) {
-                          playbackController.stop();
-                          unawaited(controller.setHandScope(hand));
-                        },
-                        onToggleWhiteKeys: (enabled) {
-                          playbackController.stop();
-                          unawaited(controller.setWhiteKeysEnabled(enabled));
-                        },
-                      ),
-                    if (sessionState.loadError != null)
-                      GuidedErrorBanner(
-                        error: sessionState.loadError!,
-                        onRetry: controller.retryLoad,
-                        onRemove: () => unawaited(_removeAndClose()),
-                      )
-                    else if (sessionState.isMidiDisconnected)
-                      GuidedMidiDisconnectBanner(
-                        onReconnect: () => unawaited(_openMidiScreen()),
-                      ),
-                    Expanded(
-                      child: GuidedScoreArea(
-                        sessionState: sessionState,
-                        practiceState: practiceState,
-                        practiceController: practiceController,
-                        playbackSliceIndex: playbackState.isPlaying
-                            ? playbackState.activeSliceIndex
-                            : null,
-                        onRetry: controller.retryLoad,
-                        onStopPlayback: playbackController.stop,
-                        isCompact: isCompactHeight,
-                      ),
-                    ),
-                    if (activeScore != null && practiceState != null)
-                      PieceScoreTransportDock(
-                        cursor: cursor,
-                        isCompact: isCompactHeight,
-                        playbackControls: ScorePlaybackControls(
-                          keyPrefix: 'learn_playback',
-                          isPlaying: playbackState.isPlaying,
-                          hasPlayableNotes: activeScore.slices.any(
-                            (s) => s.requiresAnyAttack,
-                          ),
-                          onPlay: () => startGuidedSectionPlayback(
-                            activeScore,
-                            handMode,
-                            sessionState.activeSection,
-                            playbackController,
-                          ),
-                          onStop: playbackController.stop,
-                        ),
-                      ),
-                  ],
+              : GuidedMainPracticeBody(
+                  sessionState: sessionState,
+                  controller: controller,
+                  practice: (
+                    state: practiceState,
+                    controller: practiceController,
+                  ),
+                  tempo: (state: tempoState, controller: tempoController),
+                  playback: (
+                    state: playbackState,
+                    controller: playbackController,
+                  ),
+                  cursor: cursor,
+                  callbacks: callbacks,
                 ),
         ),
       ),
-    );
-  }
-
-  void _listenPlaybackSync() {
-    ref.listen<bool>(practicePausedProvider, (_, paused) {
-      if (paused) {
-        ref.read(scorePlaybackControllerProvider(_playbackId).notifier).stop();
-      }
-    });
-    ref.listen<bool>(practiceRoutePausedProvider(_routeId), (_, paused) {
-      if (paused) {
-        ref.read(scorePlaybackControllerProvider(_playbackId).notifier).stop();
-      }
-    });
-    ref.listen<ScorePlaybackState>(
-      scorePlaybackControllerProvider(_playbackId),
-      (prev, next) {
-        if (prev?.isPlaying != next.isPlaying) {
-          ref
-              .read(practicePlaybackPausedProvider(_routeId).notifier)
-              .setPaused(next.isPlaying);
-        }
-      },
     );
   }
 

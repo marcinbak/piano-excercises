@@ -20,6 +20,7 @@ class GrandStaffScoreView extends StatefulWidget {
     this.dimmedClef,
     this.activeHand = NotationHandFilter.both,
     this.wrongNoteOverlays = const <WrongNoteOverlay>[],
+    this.sliceHitGrades = const <int, SliceHitGrade>{},
     this.onSliceTapped,
     this.controller,
   });
@@ -31,6 +32,7 @@ class GrandStaffScoreView extends StatefulWidget {
   final SmuflClef? dimmedClef;
   final NotationHandFilter activeHand;
   final List<WrongNoteOverlay> wrongNoteOverlays;
+  final Map<int, SliceHitGrade> sliceHitGrades;
   final ValueChanged<int>? onSliceTapped;
   final ScrollController? controller;
 
@@ -164,6 +166,10 @@ class _GrandStaffScoreViewState extends State<GrandStaffScoreView> {
     if ((target - viewTop).abs() < 1.0) {
       return;
     }
+    if (MediaQuery.maybeDisableAnimationsOf(context) ?? false) {
+      _controller.jumpTo(target);
+      return;
+    }
     // Avoid `unawaited_futures` by explicitly ignoring scroll animation future.
     _controller
         .animateTo(
@@ -176,6 +182,8 @@ class _GrandStaffScoreViewState extends State<GrandStaffScoreView> {
 
   @override
   Widget build(BuildContext context) {
+    final disableAnimations =
+        MediaQuery.maybeDisableAnimationsOf(context) ?? false;
     return LayoutBuilder(
       builder: (context, constraints) {
         final hasFiniteHeight = constraints.maxHeight.isFinite;
@@ -241,6 +249,8 @@ class _GrandStaffScoreViewState extends State<GrandStaffScoreView> {
                       dimmedClef: widget.dimmedClef,
                       activeHand: widget.activeHand,
                       wrongNoteOverlays: widget.wrongNoteOverlays,
+                      sliceHitGrades: widget.sliceHitGrades,
+                      disableAnimations: disableAnimations,
                       visibleRect: effectiveRect,
                     ),
                   ),

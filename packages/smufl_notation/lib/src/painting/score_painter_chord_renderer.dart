@@ -51,8 +51,10 @@ abstract final class ScorePainterChordRenderer {
     final sp = system.staffSpace;
     final ledgerColor = isDimmed
         ? style.staffLineColor.withValues(alpha: style.dimmedOpacity)
-        : (glyphStyle.color == style.successColor
-              ? style.successColor
+        : (glyphStyle.color == style.successColor ||
+                  glyphStyle.color == style.warningColor ||
+                  glyphStyle.color == style.errorColor
+              ? glyphStyle.color!
               : style.staffLineColor);
     final ledgerPaint = Paint()
       ..color = ledgerColor

@@ -5,16 +5,16 @@ import 'package:material_ui/material_ui.dart';
 import 'package:piano_exercises/features/catalog/catalog.dart';
 import 'package:piano_exercises/features/piece_practice/domain/score_simplification.dart';
 import 'package:piano_exercises/features/piece_practice/domain/score_simplifier.dart';
-import 'package:piano_exercises/features/piece_practice/state/piece_practice_controller.dart';
 import 'package:piano_exercises/features/piece_practice/state/piece_score_providers.dart';
 import 'package:piano_exercises/features/piece_practice/state/piece_simplification_provider.dart';
-import 'package:piano_exercises/features/piece_practice/state/practice_session_state.dart';
+import 'package:piano_exercises/features/piece_practice/state/tempo_practice_controller.dart';
 import 'package:piano_exercises/features/piece_practice/ui/piece_practice_body.dart';
 import 'package:piano_exercises/features/piece_practice/ui/piece_score_fullscreen_view.dart';
 import 'package:piano_exercises/features/piece_practice/ui/piece_score_header_bar.dart';
 import 'package:piano_exercises/features/piece_practice/ui/piece_score_header_strip.dart';
 import 'package:piano_exercises/features/piece_practice/ui/piece_score_playback_controls.dart';
-import 'package:piano_exercises/features/piece_practice/ui/piece_simplify_sheet.dart';
+import 'package:piano_exercises/features/piece_practice/ui/piece_score_sheet_actions.dart';
+import 'package:piano_exercises/features/piece_practice/ui/tempo_mode_controls.dart';
 import 'package:piano_exercises/features/score_playback/score_playback.dart';
 import 'package:piano_exercises/shared/music/music.dart';
 import 'package:smufl_notation/smufl_notation.dart';
@@ -48,11 +48,10 @@ class _PieceScoreScreenState extends ConsumerState<PieceScoreScreen> {
     'practice_route_$_routeId',
   );
   late ScoreVariant _selectedVariant;
-  int _modalPauseDepth = 0;
-  bool _wasExternallyPausedBeforeModal = false;
-  bool _isOpeningLoopSheet = false;
-  bool _isOpeningSimplifySheet = false;
-  bool _isOpeningEditor = false;
+  late final PieceScoreSheetActions _sheetActions = PieceScoreSheetActions(
+    routeId: _routeId,
+    playbackId: _playbackId,
+  );
   PieceScoreFullscreenState _fullscreen = const PieceScoreFullscreenState();
   Score? _cachedSourceScore;
   ScoreSimplificationOptions? _cachedSimplification;
@@ -89,11 +88,6 @@ class _PieceScoreScreenState extends ConsumerState<PieceScoreScreen> {
 
   @override
   Widget build(BuildContext context) {
-    listenPieceScorePlaybackSync(
-      ref,
-      routeId: _routeId,
-      playbackId: _playbackId,
-    );
     final effectivePiece =
         ref.watch(livePieceProvider(widget.piece.id)).value ?? widget.piece;
     final activeVariant = matchPieceScoreVariant(
@@ -128,6 +122,18 @@ class _PieceScoreScreenState extends ConsumerState<PieceScoreScreen> {
       loadedScore: loadedScore,
       routeId: _routeId,
     );
+    final tempo = watchTempoPracticeSession(
+      ref,
+      activeVariant: activeVariant,
+      loadedScore: loadedScore,
+      routeId: _routeId,
+    );
+    listenPieceScorePlaybackSync(
+      ref,
+      routeId: _routeId,
+      playbackId: _playbackId,
+      tempoKey: tempo.key,
+    );
     final playbackState = ref.watch(
       scorePlaybackControllerProvider(_playbackId),
     );
@@ -142,6 +148,8 @@ class _PieceScoreScreenState extends ConsumerState<PieceScoreScreen> {
       playbackState: playbackState,
       playbackController: playbackController,
     );
+    final tempoState = tempo.state;
+    final tempoController = tempo.controller;
     final practiceBody = PiecePracticeBody(
       asyncScore: asyncScore,
       handMode: session.handMode,
@@ -153,6 +161,15 @@ class _PieceScoreScreenState extends ConsumerState<PieceScoreScreen> {
         playbackSliceIndex: playback?.playbackSliceIndex,
         onStopPlayback: playbackController.stop,
         staticWrongOverlays: widget.wrongNoteOverlays,
+        isTempoMode: tempoState?.isEnabled ?? false,
+        tempoActiveSliceIndex: tempoState?.activeSliceIndex,
+        sliceHitGrades: tempoState?.sliceHitGrades ?? const {},
+        tempoWrongSliceIndex: tempoState?.wrongOverlaySliceIndex,
+        tempoWrongPlayedNotes: tempoState?.wrongPlayedNotes ?? const [],
+        countInBeatLabel: tempoState?.countInBeatLabel,
+        tempoCompleted: tempoState?.isCompleted ?? false,
+        tempoSummaryText: _formatTempoSummary(tempoState),
+        onRestartTempo: tempoController?.startRun,
       ),
     );
 
@@ -173,25 +190,39 @@ class _PieceScoreScreenState extends ConsumerState<PieceScoreScreen> {
                 onOpenSimplify: rawLoadedScore == null
                     ? null
                     : () => unawaited(
-                        _openSimplifySheet(
-                          effectivePiece,
-                          activeVariant,
-                          rawLoadedScore,
+                        _sheetActions.openSimplifySheet(
+                          context: context,
+                          ref: ref,
+                          piece: effectivePiece,
+                          variant: activeVariant,
+                          sourceScore: rawLoadedScore,
+                          canSaveVariant: widget.initialScore == null,
+                          isMounted: () => mounted,
+                          onVariantSaved: (saved) =>
+                              setState(() => _selectedVariant = saved),
                         ),
                       ),
                 onEditArrangement:
                     (widget.onEditVariant != null &&
                         widget.initialScore == null)
-                    ? () =>
-                          unawaited(_openEditor(effectivePiece, activeVariant))
+                    ? () => unawaited(
+                        _sheetActions.openEditor(
+                          ref: ref,
+                          piece: effectivePiece,
+                          variant: activeVariant,
+                          onEditVariant: widget.onEditVariant!,
+                          isMounted: () => mounted,
+                        ),
+                      )
                     : null,
                 onEnterFullscreen: asyncScore.hasValue
                     ? () => setState(
                         () => _fullscreen = _fullscreen.enter(screenSize),
                       )
                     : null,
-                onBeforeModal: _pauseBeforeModal,
-                onAfterModal: _restoreAfterModal,
+                onBeforeModal: () => _sheetActions.pauseBeforeModal(ref),
+                onAfterModal: () =>
+                    _sheetActions.restoreAfterModal(ref, isMounted: mounted),
               ),
         body: SafeArea(
           child: _fullscreen.isFullscreen
@@ -231,26 +262,61 @@ class _PieceScoreScreenState extends ConsumerState<PieceScoreScreen> {
                             .setMode(mode);
                       },
                     ),
-                    cursor: buildPieceScoreCursorOrNull(
-                      loadedScore: loadedScore,
-                      handMode: session.handMode,
-                      sessionState: session.state,
-                      controller: session.controller,
-                      onStopPlayback: playbackController.stop,
-                      onOpenLoopSheet:
-                          (loadedScore == null ||
-                              loadedScore.measures.isEmpty ||
-                              session.state == null ||
-                              session.controller == null)
-                          ? null
-                          : () => unawaited(
-                              _openLoopSheet(
-                                loadedScore,
-                                session.state!,
-                                session.controller!,
+                    cursor: adaptCursorForTempoMode(
+                      base: buildPieceScoreCursorOrNull(
+                        loadedScore: loadedScore,
+                        handMode: session.handMode,
+                        sessionState: session.state,
+                        controller: session.controller,
+                        onStopPlayback: playbackController.stop,
+                        onOpenLoopSheet:
+                            (loadedScore == null ||
+                                loadedScore.measures.isEmpty ||
+                                session.state == null ||
+                                session.controller == null)
+                            ? null
+                            : () => unawaited(
+                                _sheetActions.openLoopSheet(
+                                  context: context,
+                                  ref: ref,
+                                  score: loadedScore,
+                                  sessionState: session.state!,
+                                  controller: session.controller!,
+                                  tempoController: tempoController,
+                                  isMounted: () => mounted,
+                                ),
                               ),
-                            ),
+                      ),
+                      tempoState: tempoState,
+                      tempoController: tempoController,
+                      waitController: session.controller,
                     ),
+                    tempoControls:
+                        (tempoState == null || tempoController == null)
+                        ? null
+                        : TempoModeControls(
+                            isTempoMode: tempoState.isEnabled,
+                            tolerance: tempoState.tolerance,
+                            speedPercent: tempoState.speedPercent,
+                            countInBeatLabel: tempoState.countInBeatLabel,
+                            effectiveBpm: tempoState.effectiveBpm,
+                            isPaused: tempoState.isPaused,
+                            isCompact: isCompactHeight,
+                            onModeChanged: (enabled) {
+                              playbackController.stop();
+                              if (enabled) {
+                                tempoController.configure(
+                                  loopRange: session.state?.loopRange,
+                                  updateLoopRange: true,
+                                );
+                              }
+                              tempoController.setEnabled(enabled);
+                            },
+                            onToleranceChanged: tempoController.setTolerance,
+                            onSpeedPercentChanged:
+                                tempoController.setSpeedPercent,
+                            onRestartTempo: tempoController.startRun,
+                          ),
                     playbackControls: playback == null
                         ? null
                         : ScorePlaybackControls(
@@ -266,50 +332,6 @@ class _PieceScoreScreenState extends ConsumerState<PieceScoreScreen> {
         ),
       ),
     );
-  }
-
-  void _pauseBeforeModal() {
-    ref.read(scorePlaybackControllerProvider(_playbackId).notifier).stop();
-    if (_modalPauseDepth == 0) {
-      _wasExternallyPausedBeforeModal = ref.read(
-        practiceRoutePausedProvider(_routeId),
-      );
-      ref.read(practiceRoutePausedProvider(_routeId).notifier).setPaused(true);
-    }
-    _modalPauseDepth += 1;
-  }
-
-  void _restoreAfterModal() {
-    if (_modalPauseDepth > 0) {
-      _modalPauseDepth -= 1;
-    }
-    if (!mounted || _modalPauseDepth > 0 || _wasExternallyPausedBeforeModal) {
-      return;
-    }
-    ref.read(practiceRoutePausedProvider(_routeId).notifier).setPaused(false);
-  }
-
-  Future<void> _openLoopSheet(
-    Score score,
-    PracticeSessionState sessionState,
-    PiecePracticeController controller,
-  ) async {
-    if (_isOpeningLoopSheet) {
-      return;
-    }
-    _isOpeningLoopSheet = true;
-    try {
-      await presentPieceMeasureLoopSheet(
-        context: context,
-        score: score,
-        sessionState: sessionState,
-        controller: controller,
-        onBeforeModal: _pauseBeforeModal,
-        onAfterModal: _restoreAfterModal,
-      );
-    } finally {
-      _isOpeningLoopSheet = false;
-    }
   }
 
   Score _resolveSimplifiedScore(
@@ -337,121 +359,13 @@ class _PieceScoreScreenState extends ConsumerState<PieceScoreScreen> {
     }
   }
 
-  Future<void> _openSimplifySheet(
-    Piece piece,
-    ScoreVariant variant,
-    Score sourceScore,
-  ) async {
-    if (_isOpeningSimplifySheet) {
-      return;
+  static String? _formatTempoSummary(TempoPracticeState? state) {
+    final summary = state?.lastSummary;
+    if (summary == null) {
+      return null;
     }
-    _isOpeningSimplifySheet = true;
-    _pauseBeforeModal();
-    try {
-      final result = await PieceSimplifySheet.show(
-        context,
-        sourceScore: sourceScore,
-        sourceVariant: variant,
-        initialOptions: ref.read(practiceSimplificationProvider(_routeId)),
-        canSaveVariant: widget.initialScore == null,
-      );
-      if (!mounted || result == null) {
-        return;
-      }
-      switch (result) {
-        case PieceSimplifyApply(:final options):
-          ref
-              .read(scorePlaybackControllerProvider(_playbackId).notifier)
-              .stop();
-          ref
-              .read(practiceSimplificationProvider(_routeId).notifier)
-              .setOptions(options);
-        case PieceSimplifySaveVariant(
-          :final options,
-          :final difficultyTier,
-          :final label,
-        ):
-          await _saveSimplifiedVariant(
-            piece: piece,
-            sourceScore: sourceScore,
-            options: options,
-            difficultyTier: difficultyTier,
-            label: label,
-          );
-      }
-    } finally {
-      _isOpeningSimplifySheet = false;
-      _restoreAfterModal();
-    }
-  }
-
-  Future<void> _saveSimplifiedVariant({
-    required Piece piece,
-    required Score sourceScore,
-    required ScoreSimplificationOptions options,
-    required DifficultyTier difficultyTier,
-    required String label,
-  }) async {
-    final simplified = ScoreSimplifier.apply(sourceScore, options);
-    final existingIds = piece.variants.map((v) => v.id).toSet();
-    final updated = await ref
-        .read(catalogControllerProvider.notifier)
-        .saveScoreAsVariant(
-          pieceId: piece.id,
-          score: simplified,
-          difficultyTier: difficultyTier,
-          variantLabel: label,
-        );
-    if (!mounted) {
-      return;
-    }
-    if (updated == null) {
-      final message =
-          ref.read(catalogErrorProvider) ?? 'Could not save arrangement.';
-      ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text(message)));
-      return;
-    }
-    Piece? refreshedPiece;
-    try {
-      refreshedPiece = await ref.refresh(livePieceProvider(piece.id).future);
-    } catch (_) {
-      if (!mounted) {
-        return;
-      }
-      refreshedPiece = updated;
-    }
-    if (!mounted) {
-      return;
-    }
-    ScoreVariant? saved;
-    for (final candidate in (refreshedPiece ?? updated).variants) {
-      if (!existingIds.contains(candidate.id)) {
-        saved = candidate;
-        break;
-      }
-    }
-    ref.read(scorePlaybackControllerProvider(_playbackId).notifier).stop();
-    ref.read(practiceSimplificationProvider(_routeId).notifier).reset();
-    if (saved != null) {
-      final nextVariant = saved;
-      setState(() => _selectedVariant = nextVariant);
-    }
-    ScaffoldMessenger.of(context)
-        .showSnackBar(SnackBar(content: Text('Saved "$label"')));
-  }
-
-  Future<void> _openEditor(Piece piece, ScoreVariant variant) async {
-    if (_isOpeningEditor || widget.onEditVariant == null) {
-      return;
-    }
-    _isOpeningEditor = true;
-    _pauseBeforeModal();
-    try {
-      await widget.onEditVariant!(piece, variant);
-    } finally {
-      _isOpeningEditor = false;
-      _restoreAfterModal();
-    }
+    return '${summary.onTimeCount} on time \u00b7 '
+        '${summary.offBeatCount} off beat \u00b7 '
+        '${summary.missedCount} missed';
   }
 }

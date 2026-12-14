@@ -3,9 +3,12 @@ import 'package:material_ui/material_ui.dart';
 import 'package:piano_exercises/features/catalog/catalog.dart';
 import 'package:piano_exercises/features/piece_practice/domain/hand_mode.dart';
 import 'package:piano_exercises/features/piece_practice/domain/score_practice_navigator.dart';
+import 'package:piano_exercises/features/piece_practice/domain/timing_tolerance.dart';
 import 'package:piano_exercises/features/piece_practice/state/piece_practice_controller.dart';
 import 'package:piano_exercises/features/piece_practice/state/practice_session_state.dart';
+import 'package:piano_exercises/features/piece_practice/state/tempo_practice_controller.dart';
 import 'package:piano_exercises/features/piece_practice/ui/measure_loop_sheet.dart';
+import 'package:piano_exercises/features/piece_practice/ui/piece_score_header_bar.dart';
 import 'package:piano_exercises/features/score_playback/score_playback.dart';
 import 'package:piano_exercises/shared/music/music.dart';
 
@@ -61,11 +64,42 @@ watchPiecePracticeSession(
   );
 }
 
-/// Synchronizes Wait-Mode route pause state and stops playback when externally paused.
+/// Watches active [TempoPracticeController] for [loadedScore] and [activeVariant].
+({
+  TempoPracticeState? state,
+  TempoPracticeController? controller,
+  TempoSessionKey? key,
+})
+watchTempoPracticeSession(
+  WidgetRef ref, {
+  required ScoreVariant activeVariant,
+  required Score? loadedScore,
+  required int routeId,
+}) {
+  if (loadedScore == null) {
+    return (state: null, controller: null, key: null);
+  }
+  final key = TempoSessionKey(
+    variantId: activeVariant.id,
+    score: loadedScore,
+    routeId: routeId,
+    defaultTolerance: TimingTolerance.defaultForDifficultyTier(
+      activeVariant.difficultyTier.tier,
+    ),
+  );
+  return (
+    state: ref.watch(tempoPracticeControllerProvider(key)),
+    controller: ref.read(tempoPracticeControllerProvider(key).notifier),
+    key: key,
+  );
+}
+
+/// Synchronizes Wait-Mode, Tempo-Mode, and ScorePlayback mutual exclusivity.
 void listenPieceScorePlaybackSync(
   WidgetRef ref, {
   required int routeId,
   required ScorePlaybackSessionId playbackId,
+  TempoSessionKey? tempoKey,
 }) {
   ref.listen<bool>(practicePausedProvider, (_, paused) {
     if (paused) {
@@ -83,11 +117,37 @@ void listenPieceScorePlaybackSync(
     next,
   ) {
     if (prev?.isPlaying != next.isPlaying) {
+      if (next.isPlaying && tempoKey != null) {
+        ref
+            .read(tempoPracticeControllerProvider(tempoKey).notifier)
+            .pauseForExternalAction();
+      }
+      final tempoEnabled =
+          tempoKey != null &&
+          ref.read(tempoPracticeControllerProvider(tempoKey)).isEnabled;
       ref
           .read(practicePlaybackPausedProvider(routeId).notifier)
-          .setPaused(next.isPlaying);
+          .setPaused(next.isPlaying || tempoEnabled);
     }
   });
+  if (tempoKey != null) {
+    ref.listen<TempoPracticeState>(tempoPracticeControllerProvider(tempoKey), (
+      prev,
+      next,
+    ) {
+      if (next.isRunning && !(prev?.isRunning ?? false)) {
+        ref.read(scorePlaybackControllerProvider(playbackId).notifier).stop();
+      }
+      if (prev?.isEnabled != next.isEnabled) {
+        final playing = ref
+            .read(scorePlaybackControllerProvider(playbackId))
+            .isPlaying;
+        ref
+            .read(practicePlaybackPausedProvider(routeId).notifier)
+            .setPaused(next.isEnabled || playing);
+      }
+    });
+  }
 }
 
 /// Resolves [preferredId] inside [piece.variants], falling back to the first variant.
@@ -202,6 +262,7 @@ Future<void> presentPieceMeasureLoopSheet({
   required Score score,
   required PracticeSessionState sessionState,
   required PiecePracticeController controller,
+  TempoPracticeController? tempoController,
   required void Function() onBeforeModal,
   required void Function() onAfterModal,
 }) async {
@@ -229,7 +290,40 @@ Future<void> presentPieceMeasureLoopSheet({
   switch (result) {
     case MeasureLoopApply(:final range):
       controller.setLoopRange(range);
+      tempoController?.setLoopRange(range);
     case MeasureLoopClear():
       controller.setLoopRange(null);
+      tempoController?.setLoopRange(null);
   }
+}
+
+/// Adapts Wait-Mode [base] cursor controls when Tempo-Mode is active.
+PieceScoreCursorBarData? adaptCursorForTempoMode({
+  required PieceScoreCursorBarData? base,
+  required TempoPracticeState? tempoState,
+  required TempoPracticeController? tempoController,
+  required PiecePracticeController? waitController,
+}) {
+  if (base == null || tempoState == null || !tempoState.isEnabled) {
+    return base;
+  }
+  return PieceScoreCursorBarData(
+    measureNumber: tempoState.activeMeasureNumber > 0
+        ? tempoState.activeMeasureNumber
+        : base.measureNumber,
+    measureCount: base.measureCount,
+    stepControls: PieceScoreStepControls(
+      onResetSlice: tempoController?.startRun,
+    ),
+    loopControls: PieceScoreLoopControls(
+      loopLabel: base.loopLabel,
+      onOpenLoopSheet: base.onOpenLoopSheet,
+      onClearLoop: base.loopLabel != null
+          ? () {
+              waitController?.setLoopRange(null);
+              tempoController?.setLoopRange(null);
+            }
+          : null,
+    ),
+  );
 }

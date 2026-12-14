@@ -113,9 +113,24 @@ final class InMemoryLearningRepository implements LearningRepository {
       bestAccuracy: math.max(prev.bestAccuracy, record.bestAccuracy),
       bestStallCount: nextStall,
       attemptsCount: math.max(prev.attemptsCount, record.attemptsCount),
-      bestTempoSpeedPercent:
-          record.bestTempoSpeedPercent ?? prev.bestTempoSpeedPercent,
-      bestTimingAccuracy: record.bestTimingAccuracy ?? prev.bestTimingAccuracy,
+      bestTempoSpeedPercent: switch ((
+        prev.bestTempoSpeedPercent,
+        record.bestTempoSpeedPercent,
+      )) {
+        (final int a, final int b) => math.max(a, b),
+        (final int a, null) => a,
+        (null, final int b) => b,
+        (null, null) => null,
+      },
+      bestTimingAccuracy: switch ((
+        prev.bestTimingAccuracy,
+        record.bestTimingAccuracy,
+      )) {
+        (final double a, final double b) => math.max(a, b),
+        (final double a, null) => a,
+        (null, final double b) => b,
+        (null, null) => null,
+      },
       updatedAtMs: record.updatedAtMs,
     );
   }

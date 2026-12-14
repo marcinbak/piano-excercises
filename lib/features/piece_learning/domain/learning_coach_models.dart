@@ -1,4 +1,5 @@
 import 'package:piano_exercises/features/piece_learning/domain/learning_models.dart';
+import 'package:piano_exercises/features/piece_learning/domain/tempo_ramp_models.dart';
 import 'package:piano_exercises/features/piece_learning/domain/wait_mode_telemetry.dart';
 
 /// Coaching action classification emitted at the end of a Wait-Mode run.
@@ -39,6 +40,7 @@ final class CoachEvaluationResult {
     required this.targetStage,
     required this.targetSection,
     this.suggestedHandScope,
+    this.tempoDetails,
     List<RankedSectionWeakness> rankedWeaknesses =
         const <RankedSectionWeakness>[],
   }) : rankedWeaknesses = List<RankedSectionWeakness>.unmodifiable(
@@ -56,5 +58,6 @@ final class CoachEvaluationResult {
   final LearningStage targetStage;
   final LearningSection targetSection;
   final LearningHandScope? suggestedHandScope;
+  final TempoCoachDetails? tempoDetails;
   final List<RankedSectionWeakness> rankedWeaknesses;
 }

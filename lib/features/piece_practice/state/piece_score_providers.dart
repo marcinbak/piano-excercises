@@ -1,6 +1,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:piano_exercises/features/catalog/catalog.dart';
 import 'package:piano_exercises/features/piece_practice/domain/hand_mode.dart';
+import 'package:piano_exercises/features/piece_practice/domain/metronome_clock.dart';
 
 /// Loads and parses the `.mxl`/`.musicxml` payload for a catalog [ScoreVariant].
 final variantScoreProvider = FutureProvider.autoDispose
@@ -35,6 +36,18 @@ final practiceSuccessHoldDurationProvider = Provider<Duration>((ref) {
 final practiceClockMsProvider = Provider<int Function()>((ref) {
   final stopwatch = Stopwatch()..start();
   return () => stopwatch.elapsedMilliseconds;
+});
+
+/// Timer tick cadence driving Tempo-Mode count-in, playhead, and metronome clicks.
+final tempoPracticeTickIntervalProvider = Provider<Duration>((ref) {
+  return const Duration(milliseconds: 20);
+});
+
+/// Pure-Dart woodblock PCM click synthesizer (`24000 Hz` default).
+final metronomeClickSynthesizerProvider = Provider<MetronomeClickSynthesizer>((
+  ref,
+) {
+  return const MetronomeClickSynthesizer();
 });
 
 /// Active [HandMode] for piece practice; kept separate so switching does not reset cursor.
@@ -80,7 +93,7 @@ final practiceRoutePausedProvider = NotifierProvider.autoDispose
       PracticeRoutePausedNotifier.new,
     );
 
-/// Per-route pause toggle gating Wait-Mode evaluation while score playback runs.
+/// Per-route pause toggle gating Wait-Mode evaluation while playback or Tempo-Mode runs.
 class PracticePlaybackPausedNotifier extends Notifier<bool> {
   PracticePlaybackPausedNotifier(this.routeId);
 
@@ -90,9 +103,26 @@ class PracticePlaybackPausedNotifier extends Notifier<bool> {
   bool build() => false;
 
   void setPaused(bool paused) => state = paused;
+
+  void setPausedIfMounted(bool paused) {
+    if (ref.mounted) {
+      state = paused;
+    }
+  }
 }
 
 final practicePlaybackPausedProvider = NotifierProvider.autoDispose
     .family<PracticePlaybackPausedNotifier, bool, int>(
       PracticePlaybackPausedNotifier.new,
+    );
+
+/// Mutable per-route token slot identifying which controller owns Tempo audio & Wait pause.
+/// Uses a plain reference object so `ref.onDispose` can check ownership without reading provider state.
+final class ActiveTempoOwnerSlot {
+  Object? current;
+}
+
+final activeTempoSessionOwnerProvider = Provider.autoDispose
+    .family<ActiveTempoOwnerSlot, int>(
+      (ref, routeId) => ActiveTempoOwnerSlot(),
     );

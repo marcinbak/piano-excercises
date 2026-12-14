@@ -50,6 +50,7 @@ class GuidedScoreArea extends StatelessWidget {
     required this.onRetry,
     required this.onStopPlayback,
     required this.isCompact,
+    this.tempoState,
   });
 
   final LearningSessionState sessionState;
@@ -59,6 +60,7 @@ class GuidedScoreArea extends StatelessWidget {
   final VoidCallback onRetry;
   final VoidCallback onStopPlayback;
   final bool isCompact;
+  final TempoPracticeState? tempoState;
 
   @override
   Widget build(BuildContext context) {
@@ -100,6 +102,7 @@ class GuidedScoreArea extends StatelessWidget {
         ),
       );
     }
+    final isTempo = sessionState.activeMode == LearningMode.tempo;
     return PiecePracticeBody(
       asyncScore: AsyncData<Score>(sessionState.activeScore!),
       handMode: LearningStageMapper.toHandMode(sessionState.activeHandScope),
@@ -110,6 +113,12 @@ class GuidedScoreArea extends StatelessWidget {
         controller: practiceController,
         playbackSliceIndex: playbackSliceIndex,
         onStopPlayback: onStopPlayback,
+        isTempoMode: isTempo,
+        tempoActiveSliceIndex: tempoState?.activeSliceIndex,
+        sliceHitGrades: tempoState?.sliceHitGrades ?? const {},
+        tempoWrongSliceIndex: tempoState?.wrongOverlaySliceIndex,
+        tempoWrongPlayedNotes: tempoState?.wrongPlayedNotes ?? const [],
+        countInBeatLabel: tempoState?.countInBeatLabel,
       ),
     );
   }
@@ -238,6 +247,74 @@ class GuidedMidiDisconnectBanner extends StatelessWidget {
               key: const ValueKey<String>('learning_midi_reconnect_button'),
               onPressed: onReconnect,
               child: const Text('Reconnect'),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// Warning-tinted one-tap fallback CTA banner shown after 2 consecutive Tempo-Mode failures.
+class GuidedWaitFallbackBanner extends StatelessWidget {
+  const GuidedWaitFallbackBanner({
+    super.key,
+    required this.consecutiveFailures,
+    required this.onSwitchToWaitMode,
+  });
+
+  final int consecutiveFailures;
+  final VoidCallback onSwitchToWaitMode;
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = context.semanticColors;
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(
+        AppSpacing.md,
+        AppSpacing.sm,
+        AppSpacing.md,
+        0,
+      ),
+      child: Container(
+        key: const ValueKey<String>('learning_wait_fallback_banner'),
+        padding: const EdgeInsets.symmetric(
+          horizontal: AppSpacing.md,
+          vertical: AppSpacing.xs + 2,
+        ),
+        decoration: BoxDecoration(
+          color: tokens.warning.withValues(alpha: 0.12),
+          borderRadius: BorderRadius.circular(AppRadii.control),
+          border: Border.all(color: tokens.warning),
+        ),
+        child: Wrap(
+          spacing: AppSpacing.sm,
+          runSpacing: AppSpacing.xs,
+          alignment: WrapAlignment.spaceBetween,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          children: <Widget>[
+            Row(
+              mainAxisSize: MainAxisSize.min,
+              children: <Widget>[
+                Icon(
+                  Icons.slow_motion_video_rounded,
+                  color: tokens.warning,
+                  size: 18,
+                ),
+                const SizedBox(width: AppSpacing.sm),
+                Flexible(
+                  child: Text(
+                    '$consecutiveFailures missed Tempo loops \u2014 steady the notes first?',
+                    style: Theme.of(context).textTheme.bodySmall
+                        ?.copyWith(color: tokens.warning),
+                  ),
+                ),
+              ],
+            ),
+            FilledButton.tonal(
+              key: const ValueKey<String>('learning_wait_fallback_button'),
+              onPressed: onSwitchToWaitMode,
+              child: const Text('Switch to Wait Mode'),
             ),
           ],
         ),

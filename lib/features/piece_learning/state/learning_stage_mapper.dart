@@ -1,5 +1,6 @@
 import 'package:piano_exercises/features/catalog/catalog.dart';
 import 'package:piano_exercises/features/piece_learning/domain/learning_models.dart';
+import 'package:piano_exercises/features/piece_learning/domain/tempo_ramp_coach.dart';
 import 'package:piano_exercises/features/piece_learning/domain/wait_mode_telemetry.dart';
 import 'package:piano_exercises/features/piece_practice/piece_practice.dart';
 import 'package:piano_exercises/shared/music/music.dart';
@@ -80,6 +81,63 @@ abstract final class LearningStageMapper {
     return MeasureLoopRange(
       startMeasureIndex: section.startMeasureIndex,
       endMeasureIndex: section.endMeasureIndex,
+    );
+  }
+
+  /// Maps [TimingTolerancePreset] to `piece_practice` [TimingTolerance].
+  static TimingTolerance toTimingTolerance(TimingTolerancePreset preset) {
+    return switch (preset) {
+      TimingTolerancePreset.relaxed => TimingTolerance.relaxed,
+      TimingTolerancePreset.standard => TimingTolerance.standard,
+      TimingTolerancePreset.strict => TimingTolerance.strict,
+    };
+  }
+
+  /// Maps `piece_practice` [TimingTolerance] to [TimingTolerancePreset].
+  static TimingTolerancePreset fromTimingTolerance(TimingTolerance tolerance) {
+    return switch (tolerance) {
+      TimingTolerance.relaxed => TimingTolerancePreset.relaxed,
+      TimingTolerance.standard => TimingTolerancePreset.standard,
+      TimingTolerance.strict => TimingTolerancePreset.strict,
+    };
+  }
+
+  /// Converts a [TempoRunSummary] into a pure-Dart [TempoLoopSummary].
+  static TempoLoopSummary toTempoLoopSummary(
+    TempoRunSummary summary, {
+    required int speedPercent,
+    required TimingTolerancePreset tolerance,
+  }) {
+    return TempoLoopSummary(
+      speedPercent: speedPercent,
+      tolerance: tolerance,
+      totalTargets: summary.totalTargets,
+      onTimeCount: summary.onTimeCount,
+      offBeatCount: summary.offBeatCount,
+      missedCount: summary.missedCount,
+      wrongNotesCount: summary.wrongNotesCount,
+      averageAbsOffsetMs: summary.averageAbsOffsetMs,
+      measureStats: <int, TempoLoopMeasureStats>{
+        for (final entry in summary.measureStats.entries)
+          entry.key: TempoLoopMeasureStats(
+            measureIndex: entry.value.measureIndex,
+            onTimeCount: entry.value.onTimeCount,
+            offBeatCount: entry.value.offBeatCount,
+            missedCount: entry.value.missedCount,
+            wrongCount: entry.value.wrongCount,
+          ),
+      },
+      mistakes: <TempoLoopMistake>[
+        for (final m in summary.mistakes)
+          TempoLoopMistake(
+            measureIndex: m.measureIndex,
+            sliceIndex: m.sliceIndex,
+            clef: m.clef,
+            expectedMidiNotes: m.expectedMidiNotes,
+            playedMidiNotes: m.playedMidiNotes,
+            timingOffsetMs: m.timingOffsetMs,
+          ),
+      ],
     );
   }
 

@@ -37,6 +37,8 @@ final class SectionMasteryRecord {
   final double? bestTimingAccuracy;
   final int updatedAtMs;
 
+  bool get isTempoMastered => (bestTempoSpeedPercent ?? 0) >= 100;
+
   static String compositeKey(
     String variantId,
     String stageKey,

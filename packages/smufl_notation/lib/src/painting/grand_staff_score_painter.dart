@@ -19,6 +19,8 @@ class GrandStaffScorePainter extends CustomPainter {
     this.dimmedClef,
     this.activeHand = NotationHandFilter.both,
     this.wrongNoteOverlays = const <WrongNoteOverlay>[],
+    this.sliceHitGrades = const <int, SliceHitGrade>{},
+    this.disableAnimations = false,
     this.visibleRect,
   });
 
@@ -28,6 +30,8 @@ class GrandStaffScorePainter extends CustomPainter {
   final SmuflClef? dimmedClef;
   final NotationHandFilter activeHand;
   final List<WrongNoteOverlay> wrongNoteOverlays;
+  final Map<int, SliceHitGrade> sliceHitGrades;
+  final bool disableAnimations;
   final Rect? visibleRect;
 
   SmuflClef? get effectiveDimmedClef => dimmedClef ?? activeHand.dimmedClef;
@@ -48,24 +52,63 @@ class GrandStaffScorePainter extends CustomPainter {
           (system.bottomY < cullRect.top || system.topY > cullRect.bottom)) {
         continue;
       }
+      _paintSystemHitGrades(canvas, system, style);
       if (activePlacement != null &&
           activePlacement.system.systemIndex == system.systemIndex) {
+        final activeGrade = sliceHitGrades[activeSliceIndex];
         final isActiveMatched =
             matchedSliceIndex != null && activeSliceIndex == matchedSliceIndex;
+        final cursorColor = isActiveMatched
+            ? style.successColor.withValues(alpha: 0.18)
+            : (activeGrade != null
+                  ? _gradeColor(style, activeGrade).withValues(alpha: 0.22)
+                  : style.cursorColor);
         canvas.drawRRect(
           RRect.fromRectAndRadius(
             activePlacement.slice.cursorRect,
             const Radius.circular(4.0),
           ),
-          Paint()
-            ..color = isActiveMatched
-                ? style.successColor.withValues(alpha: 0.18)
-                : style.cursorColor,
+          Paint()..color = cursorColor,
         );
       }
       _paintSystem(canvas, system, style);
     }
     _paintOverlays(canvas, style, cullRect);
+  }
+
+  void _paintSystemHitGrades(
+    Canvas canvas,
+    SystemGeometry system,
+    ScoreStyle style,
+  ) {
+    if (sliceHitGrades.isEmpty) {
+      return;
+    }
+    for (final measure in system.measures) {
+      for (final slice in measure.slices) {
+        if (slice.sliceIndex == activeSliceIndex) {
+          continue;
+        }
+        final grade = sliceHitGrades[slice.sliceIndex];
+        if (grade == null) {
+          continue;
+        }
+        final color = _gradeColor(style, grade);
+        if (!disableAnimations) {
+          canvas.drawRRect(
+            RRect.fromRectAndRadius(
+              slice.cursorRect.inflate(2.0),
+              const Radius.circular(6.0),
+            ),
+            Paint()..color = color.withValues(alpha: 0.12),
+          );
+        }
+        canvas.drawRRect(
+          RRect.fromRectAndRadius(slice.cursorRect, const Radius.circular(4.0)),
+          Paint()..color = color.withValues(alpha: 0.18),
+        );
+      }
+    }
   }
 
   void _paintOverlays(Canvas canvas, ScoreStyle style, Rect? cullRect) {
@@ -166,13 +209,17 @@ class GrandStaffScorePainter extends CustomPainter {
     final dimmed = effectiveDimmedClef;
     for (final slice in measure.slices) {
       final isMatched = slice.sliceIndex == matchedSliceIndex;
+      final hitGrade = sliceHitGrades[slice.sliceIndex];
+      final highlightColor = isMatched
+          ? style.successColor
+          : (hitGrade != null ? _gradeColor(style, hitGrade) : null);
       ScorePainterChordRenderer.paintChord(
         canvas,
         system,
         slice.trebleChord,
         style,
-        isMatched && dimmed != SmuflClef.treble
-            ? style.successColor
+        highlightColor != null && dimmed != SmuflClef.treble
+            ? highlightColor
             : colors.treble,
         isDimmed: dimmed == SmuflClef.treble,
       );
@@ -181,8 +228,8 @@ class GrandStaffScorePainter extends CustomPainter {
         system,
         slice.bassChord,
         style,
-        isMatched && dimmed != SmuflClef.bass
-            ? style.successColor
+        highlightColor != null && dimmed != SmuflClef.bass
+            ? highlightColor
             : colors.bass,
         isDimmed: dimmed == SmuflClef.bass,
       );
@@ -232,6 +279,13 @@ class GrandStaffScorePainter extends CustomPainter {
       ? style.inkColor.withValues(alpha: style.dimmedOpacity)
       : style.inkColor;
 
+  static Color _gradeColor(ScoreStyle style, SliceHitGrade grade) =>
+      switch (grade) {
+        SliceHitGrade.onTime => style.successColor,
+        SliceHitGrade.offBeat => style.warningColor,
+        SliceHitGrade.missed => style.errorColor,
+      };
+
   @override
   bool shouldRepaint(covariant GrandStaffScorePainter oldDelegate) {
     return !identical(oldDelegate.layout, layout) ||
@@ -239,9 +293,26 @@ class GrandStaffScorePainter extends CustomPainter {
         oldDelegate.matchedSliceIndex != matchedSliceIndex ||
         oldDelegate.dimmedClef != dimmedClef ||
         oldDelegate.activeHand != activeHand ||
+        oldDelegate.disableAnimations != disableAnimations ||
         oldDelegate.visibleRect != visibleRect ||
-        !_overlaysEqual(oldDelegate.wrongNoteOverlays, wrongNoteOverlays);
+        !_overlaysEqual(oldDelegate.wrongNoteOverlays, wrongNoteOverlays) ||
+        !_gradesEqual(oldDelegate.sliceHitGrades, sliceHitGrades);
   }
+}
+
+bool _gradesEqual(Map<int, SliceHitGrade> a, Map<int, SliceHitGrade> b) {
+  if (identical(a, b)) {
+    return true;
+  }
+  if (a.length != b.length) {
+    return false;
+  }
+  for (final entry in a.entries) {
+    if (b[entry.key] != entry.value) {
+      return false;
+    }
+  }
+  return true;
 }
 
 bool _overlaysEqual(List<WrongNoteOverlay> a, List<WrongNoteOverlay> b) {

@@ -1,11 +1,68 @@
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:piano_exercises/features/piece_learning/domain/adaptive_coach.dart';
+import 'package:piano_exercises/features/piece_learning/domain/learning_models.dart';
 import 'package:piano_exercises/features/piece_learning/state/learning_session_controller.dart';
 import 'package:piano_exercises/features/piece_learning/ui/learning_coach_sheet.dart';
 import 'package:piano_exercises/features/piece_learning/ui/learning_stage_override_sheet.dart';
 import 'package:piano_exercises/features/piece_practice/piece_practice.dart';
 import 'package:piano_exercises/features/score_playback/score_playback.dart';
 import 'package:piano_exercises/shared/music/music.dart';
+
+/// Synchronizes playback, route pause, and Tempo-Mode mutual exclusivity.
+void listenGuidedPlaybackSync(
+  WidgetRef ref, {
+  required int routeId,
+  required ScorePlaybackSessionId playbackId,
+  required TempoSessionKey? tempoKey,
+}) {
+  ref.listen<bool>(practicePausedProvider, (_, paused) {
+    if (paused) {
+      ref.read(scorePlaybackControllerProvider(playbackId).notifier).stop();
+    }
+  });
+  ref.listen<bool>(practiceRoutePausedProvider(routeId), (_, paused) {
+    if (paused) {
+      ref.read(scorePlaybackControllerProvider(playbackId).notifier).stop();
+    }
+  });
+  ref.listen<ScorePlaybackState>(scorePlaybackControllerProvider(playbackId), (
+    prev,
+    next,
+  ) {
+    if (prev?.isPlaying != next.isPlaying) {
+      if (next.isPlaying && tempoKey != null) {
+        ref
+            .read(tempoPracticeControllerProvider(tempoKey).notifier)
+            .pauseForExternalAction();
+      }
+      final tempoEnabled =
+          tempoKey != null &&
+          ref.read(tempoPracticeControllerProvider(tempoKey)).isEnabled;
+      ref
+          .read(practicePlaybackPausedProvider(routeId).notifier)
+          .setPaused(next.isPlaying || tempoEnabled);
+    }
+  });
+  if (tempoKey != null) {
+    ref.listen<TempoPracticeState>(tempoPracticeControllerProvider(tempoKey), (
+      prev,
+      next,
+    ) {
+      if (next.isRunning && !(prev?.isRunning ?? false)) {
+        ref.read(scorePlaybackControllerProvider(playbackId).notifier).stop();
+      }
+      if (prev?.isEnabled != next.isEnabled) {
+        final playing = ref
+            .read(scorePlaybackControllerProvider(playbackId))
+            .isPlaying;
+        ref
+            .read(practicePlaybackPausedProvider(routeId).notifier)
+            .setPaused(next.isEnabled || playing);
+      }
+    });
+  }
+}
 
 /// Builds transport cursor bindings when [activeScore] and [practiceState] exist.
 PieceScoreCursorBarData? buildGuidedCursorBarData({
@@ -14,6 +71,9 @@ PieceScoreCursorBarData? buildGuidedCursorBarData({
   required PracticeSessionState? practiceState,
   required PiecePracticeController? practiceController,
   required ScorePlaybackController playbackController,
+  required LearningMode activeMode,
+  required TempoPracticeState? tempoState,
+  required TempoPracticeController? tempoController,
   required VoidCallback? onOpenLoopSheet,
   required VoidCallback? onClearLoop,
 }) {
@@ -30,6 +90,22 @@ PieceScoreCursorBarData? buildGuidedCursorBarData({
     onOpenLoopSheet: onOpenLoopSheet,
     onStopPlayback: playbackController.stop,
   );
+  if (activeMode == LearningMode.tempo && tempoState != null) {
+    return PieceScoreCursorBarData(
+      measureNumber: tempoState.activeMeasureNumber > 0
+          ? tempoState.activeMeasureNumber
+          : base.measureNumber,
+      measureCount: base.measureCount,
+      stepControls: PieceScoreStepControls(
+        onResetSlice: tempoController?.startRun,
+      ),
+      loopControls: PieceScoreLoopControls(
+        loopLabel: base.loopLabel,
+        onOpenLoopSheet: base.onOpenLoopSheet,
+        onClearLoop: onClearLoop,
+      ),
+    );
+  }
   return PieceScoreCursorBarData(
     measureNumber: base.measureNumber,
     measureCount: base.measureCount,
@@ -76,6 +152,8 @@ Future<void> runGuidedCoachModalFlow({
       await controller.applyCoachRecommendation(
         overrideHand: action!.overrideHand,
       );
+    case LearningCoachActionKind.fallbackToWaitMode:
+      await controller.fallbackToWaitMode();
     case LearningCoachActionKind.retryCurrent:
     case null:
       controller.retryCurrentSection();
