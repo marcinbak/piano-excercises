@@ -23,25 +23,59 @@ class LearnPiecePickerSheet extends ConsumerStatefulWidget {
 }
 
 class _LearnPiecePickerSheetState extends ConsumerState<LearnPiecePickerSheet> {
+  final TextEditingController _searchController = TextEditingController();
+  String _searchText = '';
   bool _picked = false;
+
+  @override
+  void dispose() {
+    _searchController.dispose();
+    super.dispose();
+  }
+
+  void _clearSearch() {
+    _searchController.clear();
+    setState(() => _searchText = '');
+  }
+
+  List<Piece> _filterPieces(List<Piece> pieces) {
+    final queryTokens = CatalogSearchNormalizer.tokenize(_searchText);
+    if (queryTokens.isEmpty) {
+      return pieces;
+    }
+    return pieces
+        .where((piece) {
+          final docTokens = CatalogSearchNormalizer.buildDocumentIndex(
+            title: piece.title,
+            artist: piece.artist,
+            scale: piece.scale,
+            fileNames: piece.variants.map((v) => v.fileName),
+          ).split(' ');
+          return queryTokens.every(
+            (q) => docTokens.any((docToken) => docToken.startsWith(q)),
+          );
+        })
+        .toList(growable: false);
+  }
 
   @override
   Widget build(BuildContext context) {
     final tokens = context.semanticColors;
     final textTheme = Theme.of(context).textTheme;
     final piecesAsync = ref.watch(unfilteredCatalogPiecesProvider);
+    final bottomInset = MediaQuery.viewInsetsOf(context).bottom;
 
     return SafeArea(
       child: ConstrainedBox(
         constraints: BoxConstraints(
-          maxHeight: MediaQuery.sizeOf(context).height * 0.72,
+          maxHeight: MediaQuery.sizeOf(context).height * 0.8,
         ),
         child: Padding(
-          padding: const EdgeInsets.fromLTRB(
+          padding: EdgeInsets.fromLTRB(
             AppSpacing.lg,
             0,
             AppSpacing.lg,
-            AppSpacing.lg,
+            AppSpacing.lg + bottomInset,
           ),
           child: Column(
             mainAxisSize: MainAxisSize.min,
@@ -105,25 +139,94 @@ class _LearnPiecePickerSheetState extends ConsumerState<LearnPiecePickerSheet> {
                         ),
                       );
                     }
-                    return ListView.separated(
-                      key: const ValueKey<String>('learn-picker-list'),
-                      shrinkWrap: true,
-                      itemCount: pieces.length,
-                      separatorBuilder: (_, _) =>
-                          const SizedBox(height: AppSpacing.sm),
-                      itemBuilder: (context, index) {
-                        final piece = pieces[index];
-                        return _PickerPieceTile(
-                          piece: piece,
-                          onTap: () {
-                            if (_picked) {
-                              return;
-                            }
-                            _picked = true;
-                            Navigator.of(context).pop(piece);
-                          },
-                        );
-                      },
+                    final filtered = _filterPieces(pieces);
+                    return Column(
+                      mainAxisSize: MainAxisSize.min,
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: <Widget>[
+                        TextField(
+                          key: const ValueKey<String>(
+                            'learn-picker-search-field',
+                          ),
+                          controller: _searchController,
+                          textInputAction: TextInputAction.search,
+                          onChanged: (value) =>
+                              setState(() => _searchText = value),
+                          decoration: InputDecoration(
+                            hintText: 'Search title, composer, key, or file',
+                            prefixIcon: Icon(
+                              Icons.search_rounded,
+                              color: tokens.textMuted,
+                              size: 20,
+                            ),
+                            isDense: true,
+                            suffixIcon: _searchText.isEmpty
+                                ? null
+                                : IconButton(
+                                    key: const ValueKey<String>(
+                                      'learn-picker-search-clear',
+                                    ),
+                                    tooltip: 'Clear search',
+                                    onPressed: _clearSearch,
+                                    icon: Icon(
+                                      Icons.close_rounded,
+                                      color: tokens.textMuted,
+                                      size: 20,
+                                    ),
+                                  ),
+                          ),
+                        ),
+                        const SizedBox(height: AppSpacing.md),
+                        if (filtered.isEmpty)
+                          Padding(
+                            key: const ValueKey<String>(
+                              'learn-picker-no-matches',
+                            ),
+                            padding: const EdgeInsets.symmetric(
+                              vertical: AppSpacing.xl,
+                            ),
+                            child: Column(
+                              mainAxisSize: MainAxisSize.min,
+                              children: <Widget>[
+                                Text(
+                                  'No pieces match "${_searchText.trim()}".',
+                                  style: textTheme.bodyMedium?.copyWith(
+                                    color: tokens.textMuted,
+                                  ),
+                                  textAlign: TextAlign.center,
+                                ),
+                                const SizedBox(height: AppSpacing.sm),
+                                OutlinedButton(
+                                  onPressed: _clearSearch,
+                                  child: const Text('Clear search'),
+                                ),
+                              ],
+                            ),
+                          )
+                        else
+                          Flexible(
+                            child: ListView.separated(
+                              key: const ValueKey<String>('learn-picker-list'),
+                              shrinkWrap: true,
+                              itemCount: filtered.length,
+                              separatorBuilder: (_, _) =>
+                                  const SizedBox(height: AppSpacing.sm),
+                              itemBuilder: (context, index) {
+                                final piece = filtered[index];
+                                return _PickerPieceTile(
+                                  piece: piece,
+                                  onTap: () {
+                                    if (_picked) {
+                                      return;
+                                    }
+                                    _picked = true;
+                                    Navigator.of(context).pop(piece);
+                                  },
+                                );
+                              },
+                            ),
+                          ),
+                      ],
                     );
                   },
                 ),
