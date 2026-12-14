@@ -11,6 +11,29 @@ import 'package:piano_exercises/features/piece_learning/state/learning_tempo_coo
 import 'package:piano_exercises/features/piece_practice/piece_practice.dart';
 import 'package:piano_exercises/shared/music/music.dart';
 
+/// Dependencies & callbacks needed across coordinator transition flows.
+final class LearningCoordinatorContext {
+  const LearningCoordinatorContext({
+    required this.routeId,
+    required this.bundle,
+    required this.getState,
+    required this.setState,
+    required this.scoreCache,
+    required this.session,
+    required this.onBindPracticeKey,
+    required this.onBindTempoKey,
+  });
+
+  final int routeId;
+  final LearningPieceBundle? bundle;
+  final LearningSessionState Function() getState;
+  final void Function(LearningSessionState) setState;
+  final LearningScoreCache scoreCache;
+  final LearningTelemetrySession session;
+  final void Function(PracticeSessionKey key) onBindPracticeKey;
+  final void Function(TempoSessionKey key) onBindTempoKey;
+}
+
 /// Loaded & clamped stage/section resolution ready to bind to [PiecePracticeController].
 final class ResolvedLearningTarget {
   const ResolvedLearningTarget({
@@ -85,19 +108,10 @@ Future<ResolvedLearningTarget?> saveLearningTransitionTarget(
   Ref ref, {
   required LearningPieceBundle bundle,
   required LearningSessionState currentState,
-  required LearningStage stage,
-  required LearningSection section,
-  required LearningHandScope handScope,
-  required bool whiteKeys,
-  LearningHandScope? explicitHandOverride,
-  LearningMode? activeMode,
-  TimingTolerancePreset? tempoTolerance,
-  int? tempoSpeedPercent,
-  bool clearHandOverride = false,
-  bool clearWeakSection = false,
+  required LearningTransitionRequest request,
 }) async {
   final snapshot = currentState.snapshot;
-  final rawScore = bundle.scoresByVariantId[stage.variantId];
+  final rawScore = bundle.scoresByVariantId[request.stage.variantId];
   if (snapshot == null || rawScore == null) {
     return null;
   }
@@ -105,15 +119,15 @@ Future<ResolvedLearningTarget?> saveLearningTransitionTarget(
       .read(learningPlansProvider.notifier)
       .savePlan(
         snapshot.plan.copyWith(
-          activeVariantId: stage.variantId,
-          activeStageKey: stage.stageKey,
-          activeSectionKey: section.sectionKey,
-          activeMode: activeMode,
-          tempoTolerance: tempoTolerance,
-          tempoSpeedPercent: tempoSpeedPercent,
-          handOverride: explicitHandOverride,
-          clearHandOverride: clearHandOverride,
-          clearWeakSection: clearWeakSection,
+          activeVariantId: request.stage.variantId,
+          activeStageKey: request.stage.stageKey,
+          activeSectionKey: request.section.sectionKey,
+          activeMode: request.activeMode,
+          tempoTolerance: request.tempoTolerance,
+          tempoSpeedPercent: request.tempoSpeedPercent,
+          handOverride: request.explicitHandOverride,
+          clearHandOverride: request.clearHandOverride,
+          clearWeakSection: request.clearWeakSection,
           updatedAtMs: ref.read(learningClockMsProvider)(),
         ),
       );
@@ -127,87 +141,58 @@ Future<ResolvedLearningTarget?> saveLearningTransitionTarget(
       masteryByKey: snapshot.masteryByKey,
     ),
     stages: currentState.stages,
-    stage: stage,
-    section: section,
+    stage: request.stage,
+    section: request.section,
     rawScore: rawScore,
-    handScope: handScope,
-    whiteKeys: whiteKeys,
+    handScope: request.handScope,
+    whiteKeys: request.whiteKeys,
   );
 }
 
 /// Executes a persisted stage/section/hand/mode transition and updates session state.
 Future<void> runLearningTransitionFlow(
   Ref ref, {
-  required int routeId,
-  required LearningPieceBundle? bundle,
-  required LearningSessionState Function() getState,
-  required void Function(LearningSessionState) setState,
-  required LearningScoreCache scoreCache,
-  required LearningTelemetrySession session,
-  required void Function(PracticeSessionKey key) onBindPracticeKey,
-  required void Function(TempoSessionKey key) onBindTempoKey,
-  required LearningStage stage,
-  required LearningSection section,
-  required LearningHandScope handScope,
-  required bool whiteKeys,
-  LearningHandScope? explicitHandOverride,
-  LearningMode? activeMode,
-  TimingTolerancePreset? tempoTolerance,
-  int? tempoSpeedPercent,
-  int? consecutiveTempoFailures,
-  bool clearHandOverride = false,
-  bool clearWeakSection = false,
-  bool clearPendingCoach = false,
-  bool ignoreLock = false,
+  required LearningCoordinatorContext context,
+  required LearningTransitionRequest request,
 }) async {
-  final current = getState();
-  if (bundle == null || !ref.mounted) {
+  final current = context.getState();
+  if (context.bundle == null || !ref.mounted) {
     return;
   }
-  if (!ignoreLock && current.isTransitioning) {
+  if (!request.ignoreLock && current.isTransitioning) {
     return;
   }
-  setState(current.copyWith(isTransitioning: true));
+  context.setState(current.copyWith(isTransitioning: true));
   try {
+    final previousTempoKey = context.getState().tempoKey;
     final target = await saveLearningTransitionTarget(
       ref,
-      bundle: bundle,
-      currentState: getState(),
-      stage: stage,
-      section: section,
-      handScope: handScope,
-      whiteKeys: whiteKeys,
-      explicitHandOverride: explicitHandOverride,
-      activeMode: activeMode,
-      tempoTolerance: tempoTolerance,
-      tempoSpeedPercent: tempoSpeedPercent,
-      clearHandOverride: clearHandOverride,
-      clearWeakSection: clearWeakSection,
+      bundle: context.bundle!,
+      currentState: context.getState(),
+      request: request,
     );
     if (!ref.mounted || target == null) {
       return;
     }
-    setState(
+    context.setState(
       bindResolvedLearningTarget(
         ref,
-        routeId: routeId,
+        context: context,
         target: target,
-        scoreCache: scoreCache,
-        session: session,
-        onBindPracticeKey: onBindPracticeKey,
-        onBindTempoKey: onBindTempoKey,
+        previousTempoKey: previousTempoKey,
         consecutiveTempoFailures:
-            consecutiveTempoFailures ?? getState().consecutiveTempoFailures,
-        clearPendingCoach: clearPendingCoach,
+            request.consecutiveTempoFailures ??
+            context.getState().consecutiveTempoFailures,
+        clearPendingCoach: request.clearPendingCoach,
       ),
     );
   } on Object catch (error) {
     if (ref.mounted) {
-      setState(getState().copyWith(loadError: error));
+      context.setState(context.getState().copyWith(loadError: error));
     }
   } finally {
     if (ref.mounted) {
-      setState(getState().copyWith(isTransitioning: false));
+      context.setState(context.getState().copyWith(isTransitioning: false));
     }
   }
 }
@@ -217,19 +202,7 @@ Future<void> runLearningResetProgressFlow(
   Ref ref, {
   required LearningSessionState Function() getState,
   required void Function(LearningSessionState) setState,
-  required Future<void> Function({
-    required LearningStage stage,
-    required LearningSection section,
-    required LearningHandScope handScope,
-    required bool whiteKeys,
-    LearningMode? activeMode,
-    int? tempoSpeedPercent,
-    int? consecutiveTempoFailures,
-    bool clearHandOverride,
-    bool clearWeakSection,
-    bool clearPendingCoach,
-    bool ignoreLock,
-  })
+  required Future<void> Function(LearningTransitionRequest request)
   onTransition,
 }) async {
   final current = getState();
@@ -254,17 +227,19 @@ Future<void> runLearningResetProgressFlow(
     }
     final first = stages.first;
     await onTransition(
-      stage: first,
-      section: first.sections.first,
-      handScope: first.handScope,
-      whiteKeys: first.keyMode == LearningKeyMode.naturalKey,
-      activeMode: LearningMode.wait,
-      tempoSpeedPercent: 100,
-      consecutiveTempoFailures: 0,
-      clearHandOverride: true,
-      clearWeakSection: true,
-      clearPendingCoach: true,
-      ignoreLock: true,
+      LearningTransitionRequest(
+        stage: first,
+        section: first.sections.first,
+        handScope: first.handScope,
+        whiteKeys: first.keyMode == LearningKeyMode.naturalKey,
+        activeMode: LearningMode.wait,
+        tempoSpeedPercent: 100,
+        consecutiveTempoFailures: 0,
+        clearHandOverride: true,
+        clearWeakSection: true,
+        clearPendingCoach: true,
+        ignoreLock: true,
+      ),
     );
   } on Object catch (error) {
     if (ref.mounted) {
@@ -294,18 +269,7 @@ Future<void> applyLearningCoachFlow(
   Ref ref, {
   required LearningSessionState currentState,
   required LearningHandScope? overrideHand,
-  required Future<void> Function() onFallbackToWaitMode,
-  required Future<void> Function({
-    required LearningStage stage,
-    required LearningSection section,
-    required LearningHandScope handScope,
-    required bool whiteKeys,
-    LearningHandScope? explicitHandOverride,
-    int? tempoSpeedPercent,
-    int? consecutiveTempoFailures,
-    bool clearHandOverride,
-    bool clearPendingCoach,
-  })
+  required Future<void> Function(LearningTransitionRequest request)
   onTransition,
 }) async {
   final coach = currentState.pendingCoachResult;
@@ -316,21 +280,23 @@ Future<void> applyLearningCoachFlow(
   final nextStage = coach.targetStage;
   final sameStage = nextStage.stageKey == currentState.activeStage?.stageKey;
   await onTransition(
-    stage: nextStage,
-    section: coach.targetSection,
-    handScope:
-        overrideHand ??
-        (sameStage ? currentState.activeHandScope : nextStage.handScope),
-    whiteKeys: sameStage
-        ? currentState.whiteKeysEnabled
-        : (nextStage.keyMode == LearningKeyMode.naturalKey),
-    explicitHandOverride:
-        overrideHand ??
-        (sameStage ? currentState.snapshot?.plan.handOverride : null),
-    tempoSpeedPercent: tempoDetails?.nextSpeedPercent,
-    consecutiveTempoFailures: tempoDetails?.consecutiveFailures ?? 0,
-    clearHandOverride: overrideHand == null && !sameStage,
-    clearPendingCoach: true,
+    LearningTransitionRequest(
+      stage: nextStage,
+      section: coach.targetSection,
+      handScope:
+          overrideHand ??
+          (sameStage ? currentState.activeHandScope : nextStage.handScope),
+      whiteKeys: sameStage
+          ? currentState.whiteKeysEnabled
+          : (nextStage.keyMode == LearningKeyMode.naturalKey),
+      explicitHandOverride:
+          overrideHand ??
+          (sameStage ? currentState.snapshot?.plan.handOverride : null),
+      tempoSpeedPercent: tempoDetails?.nextSpeedPercent,
+      consecutiveTempoFailures: tempoDetails?.consecutiveFailures ?? 0,
+      clearHandOverride: overrideHand == null && !sameStage,
+      clearPendingCoach: true,
+    ),
   );
 }
 
@@ -383,25 +349,21 @@ Future<void> runCompletedWaitFlow(
 /// Binds [target] into [PiecePracticeController] and [TempoPracticeController].
 LearningSessionState bindResolvedLearningTarget(
   Ref ref, {
-  required int routeId,
+  required LearningCoordinatorContext context,
   required ResolvedLearningTarget target,
-  required LearningScoreCache scoreCache,
-  required LearningTelemetrySession session,
-  required void Function(PracticeSessionKey key) onBindPracticeKey,
-  required void Function(TempoSessionKey key) onBindTempoKey,
+  TempoSessionKey? previousTempoKey,
   int consecutiveTempoFailures = 0,
   bool clearPendingCoach = false,
 }) {
-  final stageScore = scoreCache.resolve(
+  final stageScore = context.scoreCache.resolve(
     target.rawScore,
     target.stage,
     target.whiteKeys,
   );
-  final handMode = LearningStageMapper.toHandMode(target.handScope);
   final practiceKey = PracticeSessionKey(
     variantId: target.stage.variantId,
     score: stageScore,
-    routeId: routeId,
+    routeId: context.routeId,
   );
   final tempoPrefs = resolveTempoPreferences(
     snapshot: target.snapshot,
@@ -411,47 +373,24 @@ LearningSessionState bindResolvedLearningTarget(
   final tempoKey = TempoSessionKey(
     variantId: target.stage.variantId,
     score: stageScore,
-    routeId: routeId,
+    routeId: context.routeId,
     defaultTolerance: LearningStageMapper.toTimingTolerance(
       tempoPrefs.tolerance,
     ),
+  );
+  final expected = _bindTargetControllers(
+    ref,
+    context: context,
+    target: target,
+    practiceKey: practiceKey,
+    tempoKey: tempoKey,
+    tempoPrefs: tempoPrefs,
+    previousTempoKey: previousTempoKey,
   );
   final canSwitchHands =
       target.stage.voiceMode != LearningVoiceMode.melodyOnly &&
       target.rawScore.slices.any((s) => s.requiredTrebleNotes.isNotEmpty) &&
       target.rawScore.slices.any((s) => s.requiredBassNotes.isNotEmpty);
-
-  session.coachPaused = false;
-  session.pendingScopeCompletion = false;
-  session.syncRouteAndTelemetryPaused(ref);
-
-  ref.read(practiceHandModeProvider.notifier).setMode(handMode);
-  final practiceCtrl = ref.read(
-    piecePracticeControllerProvider(practiceKey).notifier,
-  );
-  practiceCtrl.setLoopRange(
-    LearningStageMapper.toMeasureLoopRange(target.section),
-  );
-  practiceCtrl.restart();
-
-  onBindPracticeKey(practiceKey);
-  final expected = session.startForSection(
-    ref,
-    practiceKey: practiceKey,
-    section: target.section,
-    handScope: target.handScope,
-  );
-  session.syncRouteAndTelemetryPaused(ref);
-
-  bindTempoPracticeForTarget(
-    ref,
-    tempoKey: tempoKey,
-    activeMode: tempoPrefs.activeMode,
-    tolerance: tempoPrefs.tolerance,
-    speedPercent: tempoPrefs.speedPercent,
-    section: target.section,
-    onBindTempoKey: onBindTempoKey,
-  );
 
   return LearningSessionState(
     piece: target.piece,
@@ -472,10 +411,73 @@ LearningSessionState bindResolvedLearningTarget(
     tempoMastered: tempoPrefs.tempoMastered,
     consecutiveTempoFailures: consecutiveTempoFailures,
     isLoading: false,
-    isMidiDisconnected: session.midiDisconnectedPaused,
+    isMidiDisconnected: context.session.midiDisconnectedPaused,
     wrongNotesCount: 0,
     stallsCount: 0,
     expectedSlicesCount: expected,
     pendingCoachResult: clearPendingCoach ? null : null,
   );
+}
+
+int _bindTargetControllers(
+  Ref ref, {
+  required LearningCoordinatorContext context,
+  required ResolvedLearningTarget target,
+  required PracticeSessionKey practiceKey,
+  required TempoSessionKey tempoKey,
+  required ({
+    LearningMode activeMode,
+    TimingTolerancePreset tolerance,
+    int speedPercent,
+    bool tempoMastered,
+  })
+  tempoPrefs,
+  TempoSessionKey? previousTempoKey,
+}) {
+  final session = context.session;
+  session.bumpSessionGeneration();
+  session.coachPaused = false;
+  session.pendingScopeCompletion = false;
+  session.syncRouteAndTelemetryPaused(ref);
+
+  if (previousTempoKey != null && previousTempoKey != tempoKey) {
+    ref
+        .read(tempoPracticeControllerProvider(previousTempoKey).notifier)
+        .setEnabled(false);
+  }
+
+  final handMode = LearningStageMapper.toHandMode(target.handScope);
+  final tempoCtrl = ref.read(
+    tempoPracticeControllerProvider(tempoKey).notifier,
+  );
+  tempoCtrl.runWithoutHandModeRestart(
+    () => ref.read(practiceHandModeProvider.notifier).setMode(handMode),
+  );
+  final practiceCtrl = ref.read(
+    piecePracticeControllerProvider(practiceKey).notifier,
+  );
+  practiceCtrl.setLoopRange(
+    LearningStageMapper.toMeasureLoopRange(target.section),
+  );
+  practiceCtrl.restart();
+
+  context.onBindPracticeKey(practiceKey);
+  final expected = session.startForSection(
+    ref,
+    practiceKey: practiceKey,
+    section: target.section,
+    handScope: target.handScope,
+  );
+  session.syncRouteAndTelemetryPaused(ref);
+
+  bindTempoPracticeForTarget(
+    ref,
+    tempoKey: tempoKey,
+    activeMode: tempoPrefs.activeMode,
+    tolerance: tempoPrefs.tolerance,
+    speedPercent: tempoPrefs.speedPercent,
+    section: target.section,
+    onBindTempoKey: context.onBindTempoKey,
+  );
+  return expected;
 }

@@ -148,8 +148,40 @@ void main() {
         expect(clock68.countInBeats, 6);
         expect(clock68.countInDurationMs, 3000);
         expect(clock68.beats.where((b) => !b.isCountIn), hasLength(6));
+
+        // Multi-meter scope (4/4 -> 3/4 -> 6/8) must derive count-in from starting measure (4/4).
+        final multiClock = MetronomeClock.forScore(score);
+        expect(multiClock.countInTimeSignature, TimeSignature(4, 4));
+        expect(multiClock.countInBeats, 4);
       },
     );
+
+    test('caps total beat schedule duration to maxScheduleDurationUs on huge durations', () {
+      final hugeScore = Score(
+        title: 'Huge',
+        scale: Scale.fromKeySignature(KeySignature.cMajor),
+        initialTempo: TempoMark(60),
+        timeSignature: TimeSignature(4, 4),
+        measures: <ScoreMeasure>[
+          ScoreMeasure(
+            measureNumber: 1,
+            slices: <ScoreSlice>[
+              ScoreSlice(
+                sliceIndex: 0,
+                measureNumber: 1,
+                beatOffset: const RationalBeats.zero(),
+                beatDuration: RationalBeats(10000),
+              ),
+            ],
+          ),
+        ],
+      );
+      final clock = MetronomeClock.forScore(hugeScore);
+      expect(
+        clock.totalDurationMs,
+        lessThanOrEqualTo(MetronomeClock.maxScheduleDurationUs ~/ 1000),
+      );
+    });
 
     test(
       'synthesizes 24000 Hz 16-bit LE woodblock PCM with accented beat 1',

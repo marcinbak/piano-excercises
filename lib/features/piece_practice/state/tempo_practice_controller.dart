@@ -26,8 +26,10 @@ class TempoPracticeController extends Notifier<TempoPracticeState> {
   late int Function() _clockMs;
   late Duration _tickInterval;
   late PracticePlaybackPausedNotifier _playbackPausedNotifier;
+  late ActiveTempoOwnerSlot _ownerSlot;
   late TempoMetronomeDispatcher _audio;
   late MidiChordCoalescer _coalescer;
+  final Object _ownerToken = Object();
 
   Timer? _tickTimer;
   MetronomeClock? _clock;
@@ -40,6 +42,7 @@ class TempoPracticeController extends Notifier<TempoPracticeState> {
   bool _midiDisconnected = false;
   bool _pausedFromActiveRun = false;
   bool _ownedWaitPause = false;
+  bool _suppressHandModeRestart = false;
 
   @override
   TempoPracticeState build() {
@@ -48,6 +51,7 @@ class TempoPracticeController extends Notifier<TempoPracticeState> {
     _playbackPausedNotifier = ref.read(
       practicePlaybackPausedProvider(arg.routeId).notifier,
     );
+    _ownerSlot = ref.watch(activeTempoSessionOwnerProvider(arg.routeId));
     _audio = TempoMetronomeDispatcher(
       clickSynth: ref.watch(metronomeClickSynthesizerProvider),
       pcmOutput: ref.watch(pcmAudioOutputProvider),
@@ -67,12 +71,18 @@ class TempoPracticeController extends Notifier<TempoPracticeState> {
         .listen(_coalescer.onNoteEvent);
 
     ref.onDispose(() {
-      _haltTimersAndAudio(flushPcm: true, flushMidiClick: true);
+      _tickTimer?.cancel();
+      _tickTimer = null;
       unawaited(noteSub.cancel());
       _coalescer.dispose();
-      if (_ownedWaitPause) {
-        final pauseNotifier = _playbackPausedNotifier;
-        Future<void>.microtask(() => pauseNotifier.setPausedIfMounted(false));
+      // Never flush shared audio or release Wait pause if a newer TempoSessionKey took ownership.
+      if (identical(_ownerSlot.current, _ownerToken)) {
+        _audio.flush(flushPcm: true, flushMidiClick: true);
+        _ownerSlot.current = null;
+        if (_ownedWaitPause) {
+          final pauseNotifier = _playbackPausedNotifier;
+          Future<void>.microtask(() => pauseNotifier.setPausedIfMounted(false));
+        }
       }
     });
 
@@ -196,13 +206,23 @@ class TempoPracticeController extends Notifier<TempoPracticeState> {
     }
   }
 
+  /// Runs [action] without triggering an extra restart on `practiceHandModeProvider` change.
+  void runWithoutHandModeRestart(void Function() action) {
+    _suppressHandModeRestart = true;
+    try {
+      action();
+    } finally {
+      _suppressHandModeRestart = false;
+    }
+  }
+
   /// Starts or restarts a Tempo-Mode run from the 1-measure metronome count-in.
   void startRun() {
     if (!ref.mounted) {
       return;
     }
-    _haltTimersAndAudio(flushPcm: true, flushMidiClick: true);
     _setWaitModePaused(true);
+    _haltTimersAndAudio(flushPcm: true, flushMidiClick: true);
 
     final handMode = ref.read(practiceHandModeProvider);
     final clock = MetronomeClock.forScore(
@@ -223,16 +243,7 @@ class TempoPracticeController extends Notifier<TempoPracticeState> {
       _evaluator = null;
       _pausedFromActiveRun = false;
       _coalescer.setPaused(true);
-      state = state.copyWith(
-        isEnabled: true,
-        status: TempoSessionStatus.noPlayableNotes,
-        effectiveBpm: clock.effectiveBpm,
-        clearCountIn: true,
-        clearActiveSlice: true,
-        sliceHitGrades: const <int, TimingHitGrade>{},
-        clearWrongOverlay: true,
-        clearSummary: true,
-      );
+      state = state.noPlayableStart(effectiveBpm: clock.effectiveBpm);
       return;
     }
 
@@ -240,57 +251,31 @@ class TempoPracticeController extends Notifier<TempoPracticeState> {
     _evaluator = evaluator;
     _coalescer.resetActivePrompt();
     final firstTarget = evaluator.targets.first;
-    final initialBeat = clock.activeCountInBeatAt(0);
-
     if (_isExternallyPaused()) {
       _pausedFromActiveRun = true;
       _coalescer.setPaused(true);
-      state = state.copyWith(
-        isEnabled: true,
-        status: TempoSessionStatus.paused,
+      state = state.pausedAtStart(
+        firstTarget: firstTarget,
         effectiveBpm: clock.effectiveBpm,
-        clearCountIn: true,
-        activeSliceOrdinal: firstTarget.sliceOrdinal,
-        activeSliceIndex: firstTarget.sliceIndex,
-        activeMeasureNumber: firstTarget.measureNumber,
-        sliceHitGrades: const <int, TimingHitGrade>{},
-        clearWrongOverlay: true,
         isMidiDisconnected: _midiDisconnected,
-        isPausedByUser: false,
-        clearSummary: true,
-        onTimeCount: 0,
-        offBeatCount: 0,
-        missedCount: 0,
       );
       return;
     }
 
+    _beginCountInRun(clock, firstTarget);
+  }
+
+  void _beginCountInRun(MetronomeClock clock, TempoSliceTarget firstTarget) {
     _pausedFromActiveRun = false;
     _elapsedMs = 0;
     _tickCount = 0;
     _runStartClockMs = _clockMs();
     _lastTickClockMs = _runStartClockMs;
     _coalescer.setPaused(false);
-    state = state.copyWith(
-      isEnabled: true,
-      status: TempoSessionStatus.countingIn,
-      effectiveBpm: clock.effectiveBpm,
-      countInBeat: initialBeat?.beatNumber ?? 1,
-      countInTotalBeats: clock.countInBeats,
-      countInBeatLabel:
-          initialBeat?.countInLabel ?? 'Count-in 1 / ${clock.countInBeats}',
-      activeSliceOrdinal: firstTarget.sliceOrdinal,
-      activeSliceIndex: firstTarget.sliceIndex,
-      activeMeasureNumber: firstTarget.measureNumber,
-      sliceHitGrades: const <int, TimingHitGrade>{},
-      clearWrongOverlay: true,
-      isMidiDisconnected: false,
-      isPausedByUser: false,
-      clearSummary: true,
-      runId: state.runId + 1,
-      onTimeCount: 0,
-      offBeatCount: 0,
-      missedCount: 0,
+    state = state.startingCountIn(
+      clock: clock,
+      firstTarget: firstTarget,
+      initialBeat: clock.activeCountInBeatAt(0),
     );
     _emitDueBeats(0);
     _tickTimer = Timer.periodic(_tickInterval, (_) => _onTick());
@@ -308,7 +293,10 @@ class TempoPracticeController extends Notifier<TempoPracticeState> {
       fireImmediately: true,
     );
     ref.listen<HandMode>(practiceHandModeProvider, (prev, next) {
-      if (prev != next && ref.mounted && state.isEnabled) {
+      if (!_suppressHandModeRestart &&
+          prev != next &&
+          ref.mounted &&
+          state.isEnabled) {
         startRun();
       }
     });
@@ -408,6 +396,9 @@ class TempoPracticeController extends Notifier<TempoPracticeState> {
       playedPitches: flush.batchNotes,
       flushElapsedMs: flushElapsedMs,
     );
+    if (outcome.events.isNotEmpty) {
+      _coalescer.resetActivePrompt();
+    }
     final clearedByCleanHit =
         outcome.wrongStaffNotes.isEmpty &&
         outcome.events.any((e) => e.grade != TimingHitGrade.missed);
@@ -430,52 +421,22 @@ class TempoPracticeController extends Notifier<TempoPracticeState> {
     if (evaluator.isCompleted) {
       _haltTimersAndAudio(flushPcm: false, flushMidiClick: true);
       _coalescer.setPaused(true);
-      final summary = evaluator.buildSummary();
-      state = state.copyWith(
-        status: TempoSessionStatus.completed,
-        clearCountIn: true,
-        sliceHitGrades: summary.hitGradesBySliceIndex,
-        wrongOverlaySliceIndex: wrongSliceIndex,
+      state = state.completedRun(
+        summary: evaluator.buildSummary(),
+        wrongSliceIndex: wrongSliceIndex,
         wrongPlayedNotes: wrongPlayedNotes,
-        clearWrongOverlay:
-            clearWrongOverlay ||
-            (wrongPlayedNotes != null && wrongPlayedNotes.isEmpty),
-        lastSummary: summary,
-        onTimeCount: summary.onTimeCount,
-        offBeatCount: summary.offBeatCount,
-        missedCount: summary.missedCount,
+        clearWrongOverlay: clearWrongOverlay,
       );
       return;
     }
 
-    final countInBeat = clock.activeCountInBeatAt(_elapsedMs);
-    final playhead = evaluator.playheadAt(_elapsedMs);
-    final nextStatus = countInBeat != null
-        ? TempoSessionStatus.countingIn
-        : TempoSessionStatus.playing;
-
-    state = state.copyWith(
-      status: nextStatus,
-      countInBeat: countInBeat?.beatNumber,
-      countInTotalBeats: countInBeat?.beatsPerMeasure,
-      countInBeatLabel: countInBeat?.countInLabel,
-      clearCountIn: countInBeat == null,
-      activeSliceOrdinal: playhead?.sliceOrdinal,
-      activeSliceIndex: playhead?.sliceIndex,
-      activeMeasureNumber: playhead?.measureNumber ?? state.activeMeasureNumber,
-      sliceHitGrades: evaluator.hitGradesBySliceIndex,
-      wrongOverlaySliceIndex: clearWrongOverlay
-          ? null
-          : (wrongSliceIndex ?? state.wrongOverlaySliceIndex),
-      wrongPlayedNotes: clearWrongOverlay
-          ? const <StaffNote>[]
-          : (wrongPlayedNotes != null && wrongPlayedNotes.isNotEmpty
-                ? wrongPlayedNotes
-                : state.wrongPlayedNotes),
+    state = state.syncedFromTimeline(
+      countInBeat: clock.activeCountInBeatAt(_elapsedMs),
+      playhead: evaluator.playheadAt(_elapsedMs),
+      evaluator: evaluator,
+      wrongSliceIndex: wrongSliceIndex,
+      wrongPlayedNotes: wrongPlayedNotes,
       clearWrongOverlay: clearWrongOverlay,
-      onTimeCount: evaluator.onTimeCount,
-      offBeatCount: evaluator.offBeatCount,
-      missedCount: evaluator.missedCount,
     );
   }
 
@@ -501,12 +462,22 @@ class TempoPracticeController extends Notifier<TempoPracticeState> {
   }) {
     _tickTimer?.cancel();
     _tickTimer = null;
-    _audio.flush(flushPcm: flushPcm, flushMidiClick: flushMidiClick);
+    if (identical(_ownerSlot.current, _ownerToken)) {
+      _audio.flush(flushPcm: flushPcm, flushMidiClick: flushMidiClick);
+    }
   }
 
   void _setWaitModePaused(bool paused) {
     _ownedWaitPause = paused;
-    _playbackPausedNotifier.setPausedIfMounted(paused);
+    if (paused) {
+      _ownerSlot.current = _ownerToken;
+      _playbackPausedNotifier.setPausedIfMounted(true);
+      return;
+    }
+    if (identical(_ownerSlot.current, _ownerToken)) {
+      _ownerSlot.current = null;
+      _playbackPausedNotifier.setPausedIfMounted(false);
+    }
   }
 
   bool _isExternallyPaused() =>

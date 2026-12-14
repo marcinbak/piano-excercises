@@ -101,6 +101,7 @@ class _FakeMidiRepository implements MidiRepository {
 
 class _StubMidiOutputSink implements MidiOutputSink {
   final List<int> allNotesOffChannels = <int>[];
+  final List<int> noteOns = <int>[];
 
   @override
   Future<void> sendNoteOn(
@@ -108,7 +109,9 @@ class _StubMidiOutputSink implements MidiOutputSink {
     int velocity = 96,
     int channel = 0,
     String? deviceId,
-  }) async {}
+  }) async {
+    noteOns.add(note.number);
+  }
 
   @override
   Future<void> sendNoteOff(
@@ -128,6 +131,7 @@ class _RecordingPcmOutput implements PcmAudioOutput {
   int get sampleRate => 24000;
 
   int queuedChunks = 0;
+  int stopCalls = 0;
 
   @override
   Future<void> enqueuePcm16Mono(Uint8List pcmBytes) async {
@@ -135,10 +139,59 @@ class _RecordingPcmOutput implements PcmAudioOutput {
   }
 
   @override
-  Future<void> stop() async {}
+  Future<void> stop() async {
+    stopCalls += 1;
+  }
 
   @override
   Future<void> dispose() async {}
+}
+
+class _DelayedPlanLearningRepo implements LearningRepository {
+  final InMemoryLearningRepository _delegate = InMemoryLearningRepository();
+  Completer<LearningPlan>? savePlanGate;
+
+  @override
+  Future<List<LearningPlanSnapshot>> listPlans() => _delegate.listPlans();
+
+  @override
+  Future<LearningPlanSnapshot?> getPlanForPiece(String pieceId) =>
+      _delegate.getPlanForPiece(pieceId);
+
+  @override
+  Future<LearningPlan> upsertPlan(LearningPlan plan) async {
+    final gate = savePlanGate;
+    if (gate != null && !gate.isCompleted) {
+      savePlanGate = null;
+      return gate.future;
+    }
+    return _delegate.upsertPlan(plan);
+  }
+
+  @override
+  Future<void> recordMastery(SectionMasteryRecord record) =>
+      _delegate.recordMastery(record);
+
+  @override
+  Future<void> logMistakeEvents(List<PracticeMistakeEvent> events) =>
+      _delegate.logMistakeEvents(events);
+
+  @override
+  Future<List<PracticeMistakeEvent>> listMistakeEvents({
+    String? pieceId,
+    int limit = 100,
+  }) => _delegate.listMistakeEvents(pieceId: pieceId, limit: limit);
+
+  @override
+  Future<void> resetPieceProgress(String pieceId) =>
+      _delegate.resetPieceProgress(pieceId);
+
+  @override
+  Future<void> deletePlanForPiece(String pieceId) =>
+      _delegate.deletePlanForPiece(pieceId);
+
+  @override
+  Future<void> close() => _delegate.close();
 }
 
 String _eightMeasureXml() {
@@ -168,22 +221,25 @@ Future<
     LearningSessionController controller,
     _FakeMidiRepository midiRepo,
     _StubMidiOutputSink midiSink,
-    InMemoryLearningRepository learningRepo,
+    _RecordingPcmOutput pcmOut,
+    LearningRepository learningRepo,
   })
 >
 _setupTempoHarness(
   WidgetTester tester, {
   DifficultyTier tier = DifficultyTier.intermediate,
   List<MidiDeviceInfo>? initialDevices,
+  LearningRepository? customLearningRepo,
 }) async {
   final midiRepo = _FakeMidiRepository();
   if (initialDevices != null) {
     midiRepo.devices = initialDevices;
   }
   final midiSink = _StubMidiOutputSink();
+  final pcmOut = _RecordingPcmOutput();
   final catalogRepo = InMemoryCatalogRepository();
   final fileStore = InMemoryScoreFileStore();
-  final learningRepo = InMemoryLearningRepository();
+  final learningRepo = customLearningRepo ?? InMemoryLearningRepository();
   var wallClock = 1000;
   var idCounter = 0;
 
@@ -215,7 +271,7 @@ _setupTempoHarness(
     overrides: [
       midiRepositoryProvider.overrideWithValue(midiRepo),
       midiOutputSinkProvider.overrideWithValue(midiSink),
-      pcmAudioOutputProvider.overrideWithValue(_RecordingPcmOutput()),
+      pcmAudioOutputProvider.overrideWithValue(pcmOut),
       catalogRepositoryProvider.overrideWithValue(catalogRepo),
       scoreFileStoreProvider.overrideWithValue(fileStore),
       scoreParserProvider.overrideWithValue(const MusicXmlScoreParser()),
@@ -259,6 +315,7 @@ _setupTempoHarness(
     controller: container.read(learningSessionControllerProvider(key).notifier),
     midiRepo: midiRepo,
     midiSink: midiSink,
+    pcmOut: pcmOut,
     learningRepo: learningRepo,
   );
 }
@@ -469,9 +526,15 @@ void main() {
         h.sub.read().pendingCoachResult?.tempoDetails?.nextSpeedPercent,
         85,
       );
+      // Plan retains current 70% speed until user accepts coach recommendation (n3).
+      final preAcceptPlan = await h.learningRepo.getPlanForPiece('p1');
+      expect(preAcceptPlan?.plan.tempoSpeedPercent, 70);
+
       await h.controller.applyCoachRecommendation();
       await tester.pump();
       expect(h.sub.read().tempoSpeedPercent, 85);
+      final postAcceptPlan = await h.learningRepo.getPlanForPiece('p1');
+      expect(postAcceptPlan?.plan.tempoSpeedPercent, 85);
 
       await _pumpCleanFourWholeBarRun(tester, h.midiRepo, speedPercent: 85);
       expect(
@@ -538,6 +601,63 @@ void main() {
       );
       expect(restarted.status, TempoSessionStatus.countingIn);
       expect(restarted.countInBeatLabel, 'Count-in 1 / 4');
+    },
+  );
+
+  testWidgets(
+    'LearningSessionController stage/hand transitions preserve Tempo pause without double startRun (c1/n4) and drop stale async completions (s4)',
+    (tester) async {
+      final delayedRepo = _DelayedPlanLearningRepo();
+      final h = await _setupTempoHarness(
+        tester,
+        customLearningRepo: delayedRepo,
+      );
+      await h.controller.setLearningMode(LearningMode.tempo);
+      await tester.pump();
+
+      final initialTempoKey = h.sub.read().tempoKey!;
+      expect(h.container.read(practicePlaybackPausedProvider(11)), isTrue);
+
+      // Select Stage 2 (Both Hands -> new TempoSessionKey and HandMode change).
+      final nextStage = h.sub.read().stages.last;
+      final noteOnsBeforeStage = h.midiSink.noteOns.length;
+      await h.controller.selectStage(nextStage);
+      final allOffsAtNewStart = h.midiSink.allNotesOffChannels.length;
+      await tester.pump();
+
+      final nextTempoKey = h.sub.read().tempoKey!;
+      expect(nextTempoKey, isNot(initialTempoKey));
+      expect(h.container.read(practicePlaybackPausedProvider(11)), isTrue);
+      final nextTempoState = h.container.read(
+        tempoPracticeControllerProvider(nextTempoKey),
+      );
+      expect(nextTempoState.isEnabled, isTrue);
+      // Only a single startRun() occurred on the new controller despite hand-mode switch!
+      expect(nextTempoState.runId, 1);
+      expect(h.midiSink.noteOns.length, noteOnsBeforeStage + 1);
+      // Old key autoDispose must not flush MIDI clicks or release Wait-Mode pause after Beat 1.
+      expect(h.midiSink.allNotesOffChannels.length, allOffsAtNewStart);
+      expect(h.container.read(practicePlaybackPausedProvider(11)), isTrue);
+
+      // Stall persistCompletedTempoRun on upsertPlan, switch back to Wait-Mode, then complete gate!
+      final gate = Completer<LearningPlan>();
+      delayedRepo.savePlanGate = gate;
+      await tester.pump(
+        const Duration(milliseconds: 11000),
+      ); // finishes Tempo loop
+      await h.controller.setLearningMode(LearningMode.wait);
+      await tester.pump();
+      expect(h.sub.read().activeMode, LearningMode.wait);
+      expect(h.sub.read().pendingCoachResult, isNull);
+
+      final currentSnapshot = await h.learningRepo.getPlanForPiece('p1');
+      gate.complete(currentSnapshot!.plan);
+      await tester.pump();
+      await tester.pump();
+
+      // Stale Tempo completion must be discarded (no coach sheet / no route pause).
+      expect(h.sub.read().pendingCoachResult, isNull);
+      expect(h.container.read(practiceRoutePausedProvider(11)), isFalse);
     },
   );
 }

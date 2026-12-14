@@ -2,10 +2,9 @@ import 'dart:math' as math;
 
 import 'package:piano_exercises/features/piece_practice/domain/hand_mode.dart';
 import 'package:piano_exercises/features/piece_practice/domain/measure_loop_range.dart';
-import 'package:piano_exercises/features/piece_practice/domain/metronome_clock.dart';
 import 'package:piano_exercises/features/piece_practice/domain/polyphonic_evaluator.dart';
-import 'package:piano_exercises/features/piece_practice/domain/score_practice_navigator.dart';
 import 'package:piano_exercises/features/piece_practice/domain/tempo_mode_models.dart';
+import 'package:piano_exercises/features/piece_practice/domain/tempo_timeline_builder.dart';
 import 'package:piano_exercises/features/piece_practice/domain/timing_tolerance.dart';
 import 'package:piano_exercises/shared/music/music.dart';
 
@@ -33,110 +32,24 @@ final class TempoModeEvaluator {
     int defaultBpm = 100,
     int? countInDurationMsOverride,
   }) {
-    final clock = MetronomeClock.forScore(
-      score,
+    final plan = TempoTimelineBuilder.build(
+      score: score,
+      handMode: handMode,
       loopRange: loopRange,
       tempoScale: tempoScale,
       defaultBpm: defaultBpm,
+      countInDurationMsOverride: countInDurationMsOverride,
     );
-    final countInMs = countInDurationMsOverride ?? clock.countInDurationMs;
-    final safeScale = (tempoScale.isFinite && tempoScale > 0)
-        ? tempoScale
-        : 1.0;
-
-    final timelineSlices = <TempoTimelineSlice>[];
-    final targets = <TempoSliceTarget>[];
-    if (score.measures.isEmpty) {
-      return TempoModeEvaluator._(
-        tolerance: tolerance,
-        countInDurationMs: countInMs,
-        performanceEndMs: countInMs,
-        timelineSlices: timelineSlices,
-        targets: targets,
-      );
-    }
-
-    final clampedLoop = loopRange?.clampToMeasureCount(score.measures.length);
-    final startM = clampedLoop?.startMeasureIndex ?? 0;
-    final endM = clampedLoop?.endMeasureIndex ?? (score.measures.length - 1);
-
-    var activeKey = score.scale.keySignature;
-    var activeBpm = score.initialTempo?.bpm ?? defaultBpm;
-    var ordinal = 0;
-    for (var m = 0; m < startM; m += 1) {
-      activeKey = score.measures[m].keySignature ?? activeKey;
-      activeBpm = score.measures[m].tempoMark?.bpm ?? activeBpm;
-      ordinal += score.measures[m].slices.length;
-    }
-
-    var cursorUs = countInMs * 1000;
-    for (var m = startM; m <= endM; m += 1) {
-      final measure = score.measures[m];
-      activeKey = measure.keySignature ?? activeKey;
-      activeBpm = measure.tempoMark?.bpm ?? activeBpm;
-      final scaledBpm = (activeBpm * safeScale).clamp(15.0, 999.0);
-      final usPerQuarter = 60000000.0 / scaledBpm;
-
-      for (final slice in measure.slices) {
-        final sliceOrd = ordinal++;
-        final durUs = math.max(
-          1000,
-          (slice.beatDuration.toDouble * usPerQuarter).round(),
-        );
-        final startMs = cursorUs ~/ 1000;
-        final endMs = (cursorUs + durUs) ~/ 1000;
-        timelineSlices.add(
-          TempoTimelineSlice(
-            sliceOrdinal: sliceOrd,
-            sliceIndex: slice.sliceIndex,
-            measureNumber: slice.measureNumber,
-            startMs: startMs,
-            endMs: endMs,
-          ),
-        );
-        if (ScorePracticeNavigator.isPlayableSlice(slice, handMode)) {
-          final req = <MidiNote>{
-            for (final n in ScorePracticeNavigator.requiredNotesFor(
-              slice,
-              handMode,
-            ))
-              n.midiNote,
-          };
-          final sus = <MidiNote>{
-            for (final n in ScorePracticeNavigator.sustainedNotesFor(
-              slice,
-              handMode,
-            ))
-              n.midiNote,
-          }.difference(req);
-          targets.add(
-            TempoSliceTarget(
-              targetIndex: targets.length,
-              sliceOrdinal: sliceOrd,
-              sliceIndex: slice.sliceIndex,
-              measureIndex: m,
-              measureNumber: slice.measureNumber,
-              expectedOnsetMs: startMs,
-              sliceEndMs: endMs,
-              requiredPitches: req,
-              sustainedPitches: sus,
-              clef: PolyphonicEvaluator.referenceClefForSlice(slice, handMode),
-              activeKeySignature: activeKey,
-            ),
-          );
-        }
-        cursorUs += durUs;
-      }
-    }
-
     return TempoModeEvaluator._(
       tolerance: tolerance,
-      countInDurationMs: countInMs,
-      performanceEndMs: cursorUs ~/ 1000,
-      timelineSlices: timelineSlices,
-      targets: targets,
+      countInDurationMs: plan.countInDurationMs,
+      performanceEndMs: plan.performanceEndMs,
+      timelineSlices: plan.timelineSlices,
+      targets: plan.targets,
     );
   }
+
+  static const int defaultMaxMistakesPerRun = 200;
 
   final TimingTolerance tolerance;
   final int countInDurationMs;
@@ -146,7 +59,6 @@ final class TempoModeEvaluator {
   final List<TimingHitGrade?> _targetGrades;
 
   final Map<int, TimingHitGrade> _gradesBySliceIndex = <int, TimingHitGrade>{};
-  final List<TempoEvaluationEvent> _events = <TempoEvaluationEvent>[];
   final List<TempoMistakeEntry> _mistakes = <TempoMistakeEntry>[];
   final Set<MidiNote> _partialPitches = <MidiNote>{};
   int? _partialStartMs;
@@ -252,19 +164,17 @@ final class TempoModeEvaluator {
     final curInWindow = tolerance.isWithinWindow(
       flushElapsedMs - cur.expectedOnsetMs,
     );
-    final nextInWindow =
-        next != null &&
-        tolerance.isWithinWindow(flushElapsedMs - next.expectedOnsetMs);
-
     final curCleanMatch =
         curInWindow && _hasZeroWrongPitches(cur, playedPitches);
-    final nextFullMatch =
-        nextInWindow && _isFullPitchMatch(next, playedPitches);
 
-    if (nextFullMatch &&
-        (!curCleanMatch ||
-            (flushElapsedMs - next.expectedOnsetMs).abs() <
-                (flushElapsedMs - cur.expectedOnsetMs).abs())) {
+    if (next != null &&
+        _shouldResyncToNext(
+          cur: cur,
+          next: next,
+          curCleanMatch: curCleanMatch,
+          playedPitches: playedPitches,
+          flushElapsedMs: flushElapsedMs,
+        )) {
       emitted.add(_expireTarget(cur, timestampMs: flushElapsedMs));
       emitted.add(
         _gradeMatchedTarget(
@@ -277,36 +187,92 @@ final class TempoModeEvaluator {
     }
 
     if (curCleanMatch) {
-      _partialStartMs ??= flushElapsedMs;
-      _partialPitches.addAll(playedPitches);
-      if (_partialPitches.containsAll(cur.requiredPitches)) {
-        final combined = Set<MidiNote>.of(_partialPitches);
-        final strikeMs = _partialStartMs!;
-        emitted.add(
-          _gradeMatchedTarget(
-            cur,
-            playedPitches: combined,
-            strikeElapsedMs: strikeMs,
-          ),
-        );
-      }
+      _absorbPartialAndMaybeComplete(
+        cur,
+        playedPitches: playedPitches,
+        flushElapsedMs: flushElapsedMs,
+        emitted: emitted,
+      );
       return TempoChordOutcome(events: emitted);
     }
 
-    if (_cursor > 0) {
-      final prev = targets[_cursor - 1];
-      final trailingLimit = (tolerance.offBeatWindowMs * 1.5).round();
-      if (flushElapsedMs - prev.expectedOnsetMs <= trailingLimit &&
-          flushElapsedMs < cur.expectedOnsetMs - tolerance.onTimeWindowMs &&
-          _isFullPitchMatch(prev, playedPitches)) {
-        return TempoChordOutcome(events: emitted);
-      }
-    }
-
-    if (flushElapsedMs < cur.expectedOnsetMs - tolerance.offBeatWindowMs) {
+    if (_isTrailingPrevStrike(cur, playedPitches, flushElapsedMs) ||
+        flushElapsedMs < cur.expectedOnsetMs - tolerance.offBeatWindowMs) {
       return TempoChordOutcome(events: emitted);
     }
 
+    return _recordWrongChordOutcome(
+      cur,
+      playedPitches: playedPitches,
+      flushElapsedMs: flushElapsedMs,
+      emitted: emitted,
+    );
+  }
+
+  bool _shouldResyncToNext({
+    required TempoSliceTarget cur,
+    required TempoSliceTarget next,
+    required bool curCleanMatch,
+    required Set<MidiNote> playedPitches,
+    required int flushElapsedMs,
+  }) {
+    if (!tolerance.isWithinWindow(flushElapsedMs - next.expectedOnsetMs) ||
+        !_isFullPitchMatch(next, playedPitches)) {
+      return false;
+    }
+    if (_partialPitches.isNotEmpty && curCleanMatch) {
+      return false;
+    }
+    if (!curCleanMatch) {
+      return true;
+    }
+    final curDist = (flushElapsedMs - cur.expectedOnsetMs).abs();
+    if (curDist <= tolerance.onTimeWindowMs) {
+      return false;
+    }
+    return (flushElapsedMs - next.expectedOnsetMs).abs() < curDist;
+  }
+
+  void _absorbPartialAndMaybeComplete(
+    TempoSliceTarget cur, {
+    required Set<MidiNote> playedPitches,
+    required int flushElapsedMs,
+    required List<TempoEvaluationEvent> emitted,
+  }) {
+    _partialStartMs ??= flushElapsedMs;
+    _partialPitches.addAll(playedPitches);
+    if (_partialPitches.containsAll(cur.requiredPitches)) {
+      emitted.add(
+        _gradeMatchedTarget(
+          cur,
+          playedPitches: Set<MidiNote>.of(_partialPitches),
+          strikeElapsedMs: _partialStartMs!,
+        ),
+      );
+    }
+  }
+
+  bool _isTrailingPrevStrike(
+    TempoSliceTarget cur,
+    Set<MidiNote> playedPitches,
+    int flushElapsedMs,
+  ) {
+    if (_cursor <= 0) {
+      return false;
+    }
+    final prev = targets[_cursor - 1];
+    final trailingLimit = (tolerance.offBeatWindowMs * 1.5).round();
+    return flushElapsedMs - prev.expectedOnsetMs <= trailingLimit &&
+        flushElapsedMs < cur.expectedOnsetMs - tolerance.onTimeWindowMs &&
+        _isFullPitchMatch(prev, playedPitches);
+  }
+
+  TempoChordOutcome _recordWrongChordOutcome(
+    TempoSliceTarget cur, {
+    required Set<MidiNote> playedPitches,
+    required int flushElapsedMs,
+    required List<TempoEvaluationEvent> emitted,
+  }) {
     final wrongPitches = playedPitches.difference(cur.allowedPitches);
     final sortedWrong = wrongPitches.toList(growable: false)..sort();
     final wrongStaffNotes = <StaffNote>[
@@ -415,7 +381,7 @@ final class TempoModeEvaluator {
       _onTimeCount += 1;
     } else if (grade == TimingHitGrade.offBeat) {
       _offBeatCount += 1;
-      _mistakes.add(
+      _appendMistake(
         TempoMistakeEntry(
           measureIndex: target.measureIndex,
           sliceIndex: target.sliceIndex,
@@ -428,7 +394,7 @@ final class TempoModeEvaluator {
     } else {
       _missedCount += 1;
     }
-    final event = TempoEvaluationEvent(
+    return TempoEvaluationEvent(
       targetIndex: target.targetIndex,
       sliceOrdinal: target.sliceOrdinal,
       sliceIndex: target.sliceIndex,
@@ -444,8 +410,6 @@ final class TempoModeEvaluator {
       wrongStaffNotes: const <StaffNote>[],
       timestampMs: strikeElapsedMs,
     );
-    _events.add(event);
-    return event;
   }
 
   TempoEvaluationEvent _expireTarget(
@@ -473,7 +437,7 @@ final class TempoModeEvaluator {
     _clearPartialAndAdvance(target, TimingHitGrade.missed);
     _missedCount += 1;
     final missing = target.requiredPitches.difference(playedPitches);
-    _mistakes.add(
+    _appendMistake(
       TempoMistakeEntry(
         measureIndex: target.measureIndex,
         sliceIndex: target.sliceIndex,
@@ -484,7 +448,7 @@ final class TempoModeEvaluator {
         isWrongPitch: wrongPitches.isNotEmpty,
       ),
     );
-    final event = TempoEvaluationEvent(
+    return TempoEvaluationEvent(
       targetIndex: target.targetIndex,
       sliceOrdinal: target.sliceOrdinal,
       sliceIndex: target.sliceIndex,
@@ -500,8 +464,12 @@ final class TempoModeEvaluator {
       wrongStaffNotes: wrongStaffNotes,
       timestampMs: timestampMs,
     );
-    _events.add(event);
-    return event;
+  }
+
+  void _appendMistake(TempoMistakeEntry entry) {
+    if (_mistakes.length < defaultMaxMistakesPerRun) {
+      _mistakes.add(entry);
+    }
   }
 
   void _clearPartialAndAdvance(TempoSliceTarget target, TimingHitGrade grade) {

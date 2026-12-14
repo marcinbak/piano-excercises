@@ -1,5 +1,4 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:piano_exercises/features/catalog/catalog.dart';
 import 'package:piano_exercises/features/piece_learning/domain/adaptive_coach.dart';
 import 'package:piano_exercises/features/piece_learning/domain/learning_models.dart';
 import 'package:piano_exercises/features/piece_learning/domain/tempo_ramp_coach.dart';
@@ -78,26 +77,22 @@ Future<
     CoachEvaluationResult coachResult,
     int consecutiveFailures,
     bool tempoMastered,
-    int nextSpeedPercent,
   })
 >
 persistCompletedTempoRun(
   Ref ref, {
-  required Piece piece,
-  required LearningPlanSnapshot snapshot,
-  required LearningStage stage,
-  required LearningSection section,
-  required List<LearningStage> stages,
+  required LearningSessionState currentState,
   required TempoRunSummary runSummary,
   required int speedPercent,
-  required TimingTolerancePreset tolerance,
-  required int consecutiveFailures,
 }) async {
+  final snapshot = currentState.snapshot!;
+  final stage = currentState.activeStage!;
+  final section = currentState.activeSection!;
   final nowMs = ref.read(learningClockMsProvider)();
   final loopSummary = LearningStageMapper.toTempoLoopSummary(
     runSummary,
     speedPercent: speedPercent,
-    tolerance: tolerance,
+    tolerance: currentState.tempoTolerance,
   );
   final stageMastery = <String, SectionMasteryRecord>{
     for (final item in stage.sections)
@@ -118,11 +113,39 @@ persistCompletedTempoRun(
       section.sectionKey,
     ),
     stageMasteryBySectionKey: stageMastery,
-    allStages: stages,
-    consecutiveFailures: consecutiveFailures,
+    allStages: currentState.stages,
+    consecutiveFailures: currentState.consecutiveTempoFailures,
     nowMs: nowMs,
   );
+  return _persistTempoTelemetryAndPlan(
+    ref,
+    currentState: currentState,
+    loopSummary: loopSummary,
+    coachResult: coachResult,
+    speedPercent: speedPercent,
+    nowMs: nowMs,
+  );
+}
 
+Future<
+  ({
+    LearningPlanSnapshot snapshot,
+    CoachEvaluationResult coachResult,
+    int consecutiveFailures,
+    bool tempoMastered,
+  })
+>
+_persistTempoTelemetryAndPlan(
+  Ref ref, {
+  required LearningSessionState currentState,
+  required TempoLoopSummary loopSummary,
+  required CoachEvaluationResult coachResult,
+  required int speedPercent,
+  required int nowMs,
+}) async {
+  final snapshot = currentState.snapshot!;
+  final stage = currentState.activeStage!;
+  final section = currentState.activeSection!;
   final plansNotifier = ref.read(learningPlansProvider.notifier);
   await plansNotifier.recordMastery(coachResult.updatedMastery);
 
@@ -132,7 +155,7 @@ persistCompletedTempoRun(
       PracticeMistakeEvent(
         id: generateId(),
         planId: snapshot.plan.id,
-        pieceId: piece.id,
+        pieceId: currentState.piece.id,
         variantId: stage.variantId,
         stageKey: stage.stageKey,
         sectionKey: section.sectionKey,
@@ -149,28 +172,23 @@ persistCompletedTempoRun(
   await plansNotifier.logMistakeEvents(mistakeEvents);
 
   final details = coachResult.tempoDetails!;
+  // Preserve current run speed on plan until user accepts the coach recommendation.
   final nextPlan =
       details.tempoActionKind == TempoCoachActionKind.rampWeakSection
       ? snapshot.plan.copyWith(
           weakStartMeasureIndex: coachResult.targetSection.startMeasureIndex,
           weakEndMeasureIndex: coachResult.targetSection.endMeasureIndex,
           weakSectionKey: coachResult.targetSection.sectionKey,
-          tempoSpeedPercent: details.nextSpeedPercent,
-          tempoTolerance: tolerance,
+          tempoSpeedPercent: speedPercent,
+          tempoTolerance: currentState.tempoTolerance,
           updatedAtMs: nowMs,
         )
-      : (details.tempoMastered
-            ? snapshot.plan.copyWith(
-                clearWeakSection: true,
-                tempoSpeedPercent: details.nextSpeedPercent,
-                tempoTolerance: tolerance,
-                updatedAtMs: nowMs,
-              )
-            : snapshot.plan.copyWith(
-                tempoSpeedPercent: details.nextSpeedPercent,
-                tempoTolerance: tolerance,
-                updatedAtMs: nowMs,
-              ));
+      : snapshot.plan.copyWith(
+          clearWeakSection: details.tempoMastered,
+          tempoSpeedPercent: speedPercent,
+          tempoTolerance: currentState.tempoTolerance,
+          updatedAtMs: nowMs,
+        );
   final savedPlan = await plansNotifier.savePlan(nextPlan);
   final updatedMasteryMap = Map<String, SectionMasteryRecord>.of(
     snapshot.masteryByKey,
@@ -184,7 +202,6 @@ persistCompletedTempoRun(
     coachResult: coachResult,
     consecutiveFailures: details.consecutiveFailures,
     tempoMastered: details.tempoMastered,
-    nextSpeedPercent: details.nextSpeedPercent,
   );
 }
 
@@ -228,6 +245,7 @@ Future<void> switchLearningModeFlow(
   if (!ref.mounted || current.activeMode == mode) {
     return;
   }
+  session.bumpSessionGeneration();
   session.coachPaused = false;
   session.pendingScopeCompletion = false;
   setState(
@@ -339,20 +357,15 @@ Future<void> runCompletedTempoLoopFlow(
   if (!ref.mounted || snapshot == null || stage == null || section == null) {
     return;
   }
+  final expectedGeneration = session.sessionGeneration;
   try {
     final result = await persistCompletedTempoRun(
       ref,
-      piece: current.piece,
-      snapshot: snapshot,
-      stage: stage,
-      section: section,
-      stages: current.stages,
+      currentState: current,
       runSummary: runSummary,
       speedPercent: speedPercent,
-      tolerance: current.tempoTolerance,
-      consecutiveFailures: current.consecutiveTempoFailures,
     );
-    if (!ref.mounted) {
+    if (!ref.mounted || session.sessionGeneration != expectedGeneration) {
       return;
     }
     session.coachPaused = true;
@@ -366,7 +379,7 @@ Future<void> runCompletedTempoLoopFlow(
     );
     session.syncRouteAndTelemetryPaused(ref);
   } on Object catch (error) {
-    if (ref.mounted) {
+    if (ref.mounted && session.sessionGeneration == expectedGeneration) {
       session.coachPaused = false;
       setState(getState().copyWith(loadError: error));
       session.syncRouteAndTelemetryPaused(ref);

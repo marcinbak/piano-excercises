@@ -5,6 +5,39 @@ import 'package:piano_exercises/features/piece_learning/domain/tempo_ramp_coach.
 import 'package:piano_exercises/features/piece_practice/piece_practice.dart';
 import 'package:piano_exercises/shared/music/music.dart';
 
+/// Transition target parameters bundled to keep coordinator signatures compact.
+final class LearningTransitionRequest {
+  const LearningTransitionRequest({
+    required this.stage,
+    required this.section,
+    required this.handScope,
+    required this.whiteKeys,
+    this.explicitHandOverride,
+    this.activeMode,
+    this.tempoTolerance,
+    this.tempoSpeedPercent,
+    this.consecutiveTempoFailures,
+    this.clearHandOverride = false,
+    this.clearWeakSection = false,
+    this.clearPendingCoach = false,
+    this.ignoreLock = false,
+  });
+
+  final LearningStage stage;
+  final LearningSection section;
+  final LearningHandScope handScope;
+  final bool whiteKeys;
+  final LearningHandScope? explicitHandOverride;
+  final LearningMode? activeMode;
+  final TimingTolerancePreset? tempoTolerance;
+  final int? tempoSpeedPercent;
+  final int? consecutiveTempoFailures;
+  final bool clearHandOverride;
+  final bool clearWeakSection;
+  final bool clearPendingCoach;
+  final bool ignoreLock;
+}
+
 /// Family key scoping [LearningSessionController] to a catalog piece and route.
 final class LearningSessionKey {
   const LearningSessionKey({required this.piece, required this.routeId});

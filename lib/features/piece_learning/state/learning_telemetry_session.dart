@@ -22,6 +22,9 @@ final class LearningTelemetrySession {
   bool midiDisconnectedPaused = false;
   bool coachPaused = false;
   bool pendingScopeCompletion = false;
+  int sessionGeneration = 0;
+
+  int bumpSessionGeneration() => ++sessionGeneration;
 
   bool isTelemetryPaused(Ref ref) =>
       awaitingInitialInput ||

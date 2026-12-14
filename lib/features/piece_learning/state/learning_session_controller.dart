@@ -84,35 +84,33 @@ class LearningSessionController extends Notifier<LearningSessionState> {
     _session.syncRouteAndTelemetryPaused(ref);
   }
 
-  Future<void> selectStage(LearningStage stage) async {
-    await _transition(
+  Future<void> selectStage(LearningStage stage) => _transition(
+    LearningTransitionRequest(
       stage: stage,
       section: stage.sections.first,
       handScope: stage.handScope,
       whiteKeys: stage.keyMode == LearningKeyMode.naturalKey,
       clearHandOverride: true,
-    );
-  }
+    ),
+  );
 
   Future<void> selectSection(LearningSection section) async {
     final stage = state.activeStage;
-    if (stage == null) {
-      return;
-    }
+    if (stage == null) return;
     await _transition(
-      stage: stage,
-      section: section,
-      handScope: state.activeHandScope,
-      whiteKeys: state.whiteKeysEnabled,
+      LearningTransitionRequest(
+        stage: stage,
+        section: section,
+        handScope: state.activeHandScope,
+        whiteKeys: state.whiteKeysEnabled,
+      ),
     );
   }
 
   Future<void> setCustomMeasureBounds(int startIdx, int endIdx) async {
     final stage = state.activeStage;
     final score = state.activeScore;
-    if (stage == null || score == null) {
-      return;
-    }
+    if (stage == null || score == null) return;
     final target = buildCustomLearningSection(
       stage: stage,
       score: score,
@@ -121,10 +119,12 @@ class LearningSessionController extends Notifier<LearningSessionState> {
     );
     if (target != null) {
       await _transition(
-        stage: stage,
-        section: target,
-        handScope: state.activeHandScope,
-        whiteKeys: state.whiteKeysEnabled,
+        LearningTransitionRequest(
+          stage: stage,
+          section: target,
+          handScope: state.activeHandScope,
+          whiteKeys: state.whiteKeysEnabled,
+        ),
       );
     }
   }
@@ -132,29 +132,29 @@ class LearningSessionController extends Notifier<LearningSessionState> {
   Future<void> setHandScope(LearningHandScope handScope) async {
     final stage = state.activeStage;
     final section = state.activeSection;
-    if (stage == null || section == null) {
-      return;
-    }
+    if (stage == null || section == null) return;
     await _transition(
-      stage: stage,
-      section: section,
-      handScope: handScope,
-      whiteKeys: state.whiteKeysEnabled,
-      explicitHandOverride: handScope,
+      LearningTransitionRequest(
+        stage: stage,
+        section: section,
+        handScope: handScope,
+        whiteKeys: state.whiteKeysEnabled,
+        explicitHandOverride: handScope,
+      ),
     );
   }
 
   Future<void> setWhiteKeysEnabled(bool enabled) async {
     final stage = state.activeStage;
     final section = state.activeSection;
-    if (stage == null || section == null) {
-      return;
-    }
+    if (stage == null || section == null) return;
     await _transition(
-      stage: stage,
-      section: section,
-      handScope: state.activeHandScope,
-      whiteKeys: enabled,
+      LearningTransitionRequest(
+        stage: stage,
+        section: section,
+        handScope: state.activeHandScope,
+        whiteKeys: enabled,
+      ),
     );
   }
 
@@ -167,20 +167,25 @@ class LearningSessionController extends Notifier<LearningSessionState> {
     onResetTelemetry: _resetTelemetryForCurrentScope,
   );
 
-  Future<void> setTimingTolerance(TimingTolerancePreset preset) =>
-      updateTempoToleranceFlow(
-        ref,
-        preset: preset,
-        getState: () => state,
-        setState: (next) => state = next,
-      );
+  Future<void> setTimingTolerance(TimingTolerancePreset preset) {
+    _session.bumpSessionGeneration();
+    return updateTempoToleranceFlow(
+      ref,
+      preset: preset,
+      getState: () => state,
+      setState: (next) => state = next,
+    );
+  }
 
-  Future<void> setTempoSpeedPercent(int speedPercent) => updateTempoSpeedFlow(
-    ref,
-    speedPercent: speedPercent,
-    getState: () => state,
-    setState: (next) => state = next,
-  );
+  Future<void> setTempoSpeedPercent(int speedPercent) {
+    _session.bumpSessionGeneration();
+    return updateTempoSpeedFlow(
+      ref,
+      speedPercent: speedPercent,
+      getState: () => state,
+      setState: (next) => state = next,
+    );
+  }
 
   Future<void> fallbackToWaitMode() async {
     if (!ref.mounted) return;
@@ -192,13 +197,15 @@ class LearningSessionController extends Notifier<LearningSessionState> {
       return;
     }
     await _transition(
-      stage: stage,
-      section: focusSection,
-      handScope: state.activeHandScope,
-      whiteKeys: state.whiteKeysEnabled,
-      activeMode: LearningMode.wait,
-      consecutiveTempoFailures: 0,
-      clearPendingCoach: true,
+      LearningTransitionRequest(
+        stage: stage,
+        section: focusSection,
+        handScope: state.activeHandScope,
+        whiteKeys: state.whiteKeysEnabled,
+        activeMode: LearningMode.wait,
+        consecutiveTempoFailures: 0,
+        clearPendingCoach: true,
+      ),
     );
   }
 
@@ -207,33 +214,12 @@ class LearningSessionController extends Notifier<LearningSessionState> {
         ref,
         currentState: state,
         overrideHand: overrideHand,
-        onFallbackToWaitMode: fallbackToWaitMode,
-        onTransition:
-            ({
-              required LearningStage stage,
-              required LearningSection section,
-              required LearningHandScope handScope,
-              required bool whiteKeys,
-              LearningHandScope? explicitHandOverride,
-              int? tempoSpeedPercent,
-              int? consecutiveTempoFailures,
-              bool clearHandOverride = false,
-              bool clearPendingCoach = false,
-            }) => _transition(
-              stage: stage,
-              section: section,
-              handScope: handScope,
-              whiteKeys: whiteKeys,
-              explicitHandOverride: explicitHandOverride,
-              tempoSpeedPercent: tempoSpeedPercent,
-              consecutiveTempoFailures: consecutiveTempoFailures,
-              clearHandOverride: clearHandOverride,
-              clearPendingCoach: clearPendingCoach,
-            ),
+        onTransition: _transition,
       );
 
   void retryCurrentSection() {
     if (!ref.mounted) return;
+    _session.bumpSessionGeneration();
     _session.coachPaused = false;
     _session.pendingScopeCompletion = false;
     state = state.copyWith(clearPendingCoach: true);
@@ -255,32 +241,7 @@ class LearningSessionController extends Notifier<LearningSessionState> {
     ref,
     getState: () => state,
     setState: (next) => state = next,
-    onTransition:
-        ({
-          required LearningStage stage,
-          required LearningSection section,
-          required LearningHandScope handScope,
-          required bool whiteKeys,
-          LearningMode? activeMode,
-          int? tempoSpeedPercent,
-          int? consecutiveTempoFailures,
-          bool clearHandOverride = false,
-          bool clearWeakSection = false,
-          bool clearPendingCoach = false,
-          bool ignoreLock = false,
-        }) => _transition(
-          stage: stage,
-          section: section,
-          handScope: handScope,
-          whiteKeys: whiteKeys,
-          activeMode: activeMode,
-          tempoSpeedPercent: tempoSpeedPercent,
-          consecutiveTempoFailures: consecutiveTempoFailures,
-          clearHandOverride: clearHandOverride,
-          clearWeakSection: clearWeakSection,
-          clearPendingCoach: clearPendingCoach,
-          ignoreLock: ignoreLock,
-        ),
+    onTransition: _transition,
   );
 
   void _onBundleUpdate(AsyncValue<LearningPieceBundle> asyncBundle) {
@@ -303,6 +264,18 @@ class LearningSessionController extends Notifier<LearningSessionState> {
     }
   }
 
+  LearningCoordinatorContext get _coordinatorContext =>
+      LearningCoordinatorContext(
+        routeId: arg.routeId,
+        bundle: _bundle,
+        getState: () => state,
+        setState: (next) => state = next,
+        scoreCache: _scoreCache,
+        session: _session,
+        onBindPracticeKey: _bindPracticeController,
+        onBindTempoKey: _bindTempoController,
+      );
+
   Future<void> _initializeFromBundle(LearningPieceBundle bundle) async {
     final generation = ++_generation;
     _bundle = bundle;
@@ -315,12 +288,9 @@ class LearningSessionController extends Notifier<LearningSessionState> {
       if (!ref.mounted || generation != _generation || target == null) return;
       state = bindResolvedLearningTarget(
         ref,
-        routeId: arg.routeId,
+        context: _coordinatorContext,
         target: target,
-        scoreCache: _scoreCache,
-        session: _session,
-        onBindPracticeKey: _bindPracticeController,
-        onBindTempoKey: _bindTempoController,
+        previousTempoKey: state.tempoKey,
       );
     } catch (error) {
       if (ref.mounted && generation == _generation) {
@@ -329,44 +299,12 @@ class LearningSessionController extends Notifier<LearningSessionState> {
     }
   }
 
-  Future<void> _transition({
-    required LearningStage stage,
-    required LearningSection section,
-    required LearningHandScope handScope,
-    required bool whiteKeys,
-    LearningHandScope? explicitHandOverride,
-    LearningMode? activeMode,
-    TimingTolerancePreset? tempoTolerance,
-    int? tempoSpeedPercent,
-    int? consecutiveTempoFailures,
-    bool clearHandOverride = false,
-    bool clearWeakSection = false,
-    bool clearPendingCoach = false,
-    bool ignoreLock = false,
-  }) => runLearningTransitionFlow(
-    ref,
-    routeId: arg.routeId,
-    bundle: _bundle,
-    getState: () => state,
-    setState: (next) => state = next,
-    scoreCache: _scoreCache,
-    session: _session,
-    onBindPracticeKey: _bindPracticeController,
-    onBindTempoKey: _bindTempoController,
-    stage: stage,
-    section: section,
-    handScope: handScope,
-    whiteKeys: whiteKeys,
-    explicitHandOverride: explicitHandOverride,
-    activeMode: activeMode,
-    tempoTolerance: tempoTolerance,
-    tempoSpeedPercent: tempoSpeedPercent,
-    consecutiveTempoFailures: consecutiveTempoFailures,
-    clearHandOverride: clearHandOverride,
-    clearWeakSection: clearWeakSection,
-    clearPendingCoach: clearPendingCoach,
-    ignoreLock: ignoreLock,
-  );
+  Future<void> _transition(LearningTransitionRequest request) =>
+      runLearningTransitionFlow(
+        ref,
+        context: _coordinatorContext,
+        request: request,
+      );
 
   void _bindPracticeController(PracticeSessionKey practiceKey) {
     unawaited(_evalSub?.cancel());

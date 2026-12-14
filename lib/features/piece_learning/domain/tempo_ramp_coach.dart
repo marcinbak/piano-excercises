@@ -255,31 +255,45 @@ abstract final class TempoRampCoach {
       updatedMastery: updatedMastery,
       stageMasteryBySectionKey: stageMasteryBySectionKey,
     );
-    if (nextSection != null) {
-      return CoachEvaluationResult(
-        actionKind: CoachActionKind.advanceToNextSection,
-        headline: '${activeSection.label} Tempo Mastered!',
-        message: '100% speed cleared. Next up: ${nextSection.label}.',
-        primaryActionLabel: 'Next: ${nextSection.label}',
-        summary: bridgeSummary,
+    if (nextSection == null) {
+      return _buildStageAdvanceOrComplete(
+        activeStage: activeStage,
+        activeSection: activeSection,
+        summary: summary,
+        bridgeSummary: bridgeSummary,
         updatedMastery: updatedMastery,
-        sectionJustMastered: true,
-        stageCompleted: false,
-        targetStage: activeStage,
-        targetSection: nextSection,
+        allStages: allStages,
         rankedWeaknesses: rankedWeaknesses,
-        tempoDetails: TempoCoachDetails(
-          tempoActionKind: TempoCoachActionKind.advanceToNextSection,
-          summary: summary,
-          currentSpeedPercent: 100,
-          nextSpeedPercent: 100,
-          consecutiveFailures: 0,
-          tempoMastered: true,
-          offerWaitModeFallback: false,
-        ),
       );
     }
+    return CoachEvaluationResult(
+      actionKind: CoachActionKind.advanceToNextSection,
+      headline: '${activeSection.label} Tempo Mastered!',
+      message: '100% speed cleared. Next up: ${nextSection.label}.',
+      primaryActionLabel: 'Next: ${nextSection.label}',
+      summary: bridgeSummary,
+      updatedMastery: updatedMastery,
+      sectionJustMastered: true,
+      stageCompleted: false,
+      targetStage: activeStage,
+      targetSection: nextSection,
+      rankedWeaknesses: rankedWeaknesses,
+      tempoDetails: _masteredTempoDetails(
+        TempoCoachActionKind.advanceToNextSection,
+        summary,
+      ),
+    );
+  }
 
+  static CoachEvaluationResult _buildStageAdvanceOrComplete({
+    required LearningStage activeStage,
+    required LearningSection activeSection,
+    required TempoLoopSummary summary,
+    required WaitModeRunSummary bridgeSummary,
+    required SectionMasteryRecord updatedMastery,
+    required List<LearningStage> allStages,
+    required List<RankedSectionWeakness> rankedWeaknesses,
+  }) {
     final nextStageIdx = activeStage.orderIndex + 1;
     final nextStage = (nextStageIdx >= 0 && nextStageIdx < allStages.length)
         ? allStages[nextStageIdx]
@@ -298,18 +312,12 @@ abstract final class TempoRampCoach {
         targetStage: nextStage,
         targetSection: nextStage.sections.first,
         rankedWeaknesses: rankedWeaknesses,
-        tempoDetails: TempoCoachDetails(
-          tempoActionKind: TempoCoachActionKind.advanceToNextStage,
-          summary: summary,
-          currentSpeedPercent: 100,
-          nextSpeedPercent: 100,
-          consecutiveFailures: 0,
-          tempoMastered: true,
-          offerWaitModeFallback: false,
+        tempoDetails: _masteredTempoDetails(
+          TempoCoachActionKind.advanceToNextStage,
+          summary,
         ),
       );
     }
-
     return CoachEvaluationResult(
       actionKind: CoachActionKind.pieceCompleted,
       headline: 'Piece Tempo Mastered!',
@@ -322,17 +330,25 @@ abstract final class TempoRampCoach {
       targetStage: activeStage,
       targetSection: activeSection,
       rankedWeaknesses: rankedWeaknesses,
-      tempoDetails: TempoCoachDetails(
-        tempoActionKind: TempoCoachActionKind.pieceCompleted,
-        summary: summary,
-        currentSpeedPercent: 100,
-        nextSpeedPercent: 100,
-        consecutiveFailures: 0,
-        tempoMastered: true,
-        offerWaitModeFallback: false,
+      tempoDetails: _masteredTempoDetails(
+        TempoCoachActionKind.pieceCompleted,
+        summary,
       ),
     );
   }
+
+  static TempoCoachDetails _masteredTempoDetails(
+    TempoCoachActionKind kind,
+    TempoLoopSummary summary,
+  ) => TempoCoachDetails(
+    tempoActionKind: kind,
+    summary: summary,
+    currentSpeedPercent: 100,
+    nextSpeedPercent: 100,
+    consecutiveFailures: 0,
+    tempoMastered: true,
+    offerWaitModeFallback: false,
+  );
 
   static LearningSection? _nextTempoSection({
     required LearningStage activeStage,

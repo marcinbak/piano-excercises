@@ -396,5 +396,147 @@ void main() {
         await tester.pump(const Duration(milliseconds: 50));
       },
     );
+
+    testWidgets(
+      'sustained held bass note across beats does not poison next treble slice and replacement TempoSessionKey retains pause & audio',
+      (tester) async {
+        final midiRepo = _FakeMidiRepo();
+        final midiSink = _RecordingMidiSink();
+        final pcmOut = _RecordingPcmOutput();
+
+        // Measure 1: C3 (48) + C4 (60) at beat 1 (half), then D4 (62) with tied/held C3 at beat 3 (half).
+        final half = DurationValue(base: NoteBaseDuration.half);
+        final heldPolyScore = ScoreTimelineReducer.reduce(
+          title: 'Legato Held Bass',
+          initialTempo: TempoMark(120),
+          measures: <MeasureTimelineInput>[
+            MeasureTimelineInput(
+              measureNumber: 1,
+              notes: <NoteTimelineInput>[
+                NoteTimelineInput(
+                  clef: Clef.bass,
+                  diatonicNote: DiatonicNote.c,
+                  octave: 3,
+                  beatOffset: const RationalBeats.zero(),
+                  duration: half,
+                  tie: TieType.start,
+                ),
+                NoteTimelineInput(
+                  clef: Clef.treble,
+                  diatonicNote: DiatonicNote.c,
+                  octave: 4,
+                  beatOffset: const RationalBeats.zero(),
+                  duration: half,
+                ),
+                NoteTimelineInput(
+                  clef: Clef.bass,
+                  diatonicNote: DiatonicNote.c,
+                  octave: 3,
+                  beatOffset: RationalBeats(2),
+                  duration: half,
+                  tie: TieType.stop,
+                ),
+                NoteTimelineInput(
+                  clef: Clef.treble,
+                  diatonicNote: DiatonicNote.d,
+                  octave: 4,
+                  beatOffset: RationalBeats(2),
+                  duration: half,
+                ),
+              ],
+              rests: const <RestTimelineInput>[],
+            ),
+          ],
+        );
+
+        final container = ProviderContainer(
+          overrides: [
+            midiRepositoryProvider.overrideWithValue(midiRepo),
+            midiOutputSinkProvider.overrideWithValue(midiSink),
+            pcmAudioOutputProvider.overrideWithValue(pcmOut),
+            practiceClockMsProvider.overrideWithValue(() => 0),
+            practiceChordWindowProvider.overrideWithValue(
+              const Duration(milliseconds: 20),
+            ),
+            tempoPracticeTickIntervalProvider.overrideWithValue(
+              const Duration(milliseconds: 20),
+            ),
+          ],
+        );
+        final key1 = TempoSessionKey(
+          variantId: 'v1',
+          score: heldPolyScore,
+          routeId: 12,
+        );
+        final key2 = TempoSessionKey(
+          variantId: 'v2',
+          score: _twoMeasureQuarterScore(),
+          routeId: 12,
+        );
+        final sub1 = container.listen(
+          tempoPracticeControllerProvider(key1),
+          (_, _) {},
+        );
+        final pauseSub = container.listen(
+          practicePlaybackPausedProvider(12),
+          (_, _) {},
+        );
+        addTearDown(() async {
+          sub1.close();
+          pauseSub.close();
+          container.dispose();
+          await midiRepo.dispose();
+        });
+
+        container
+            .read(tempoPracticeControllerProvider(key1).notifier)
+            .setEnabled(true);
+        await tester.pump(const Duration(milliseconds: 2000));
+
+        // Hold C3 (48) down continuously across beats 1 and 2 while striking C4 (60) then D4 (62).
+        midiRepo.emitNoteOn(48);
+        midiRepo.emitNoteOn(60);
+        await tester.pump(const Duration(milliseconds: 20));
+        midiRepo.emitNoteOff(60);
+        expect(sub1.read().sliceHitGrades[0], TimingHitGrade.onTime);
+
+        await tester.pump(
+          const Duration(milliseconds: 980),
+        ); // beat 3 (t = 3000ms)
+        midiRepo.emitNoteOn(62);
+        await tester.pump(const Duration(milliseconds: 20));
+        midiRepo.emitNoteOff(62);
+        midiRepo.emitNoteOff(48);
+        expect(sub1.read().sliceHitGrades[1], TimingHitGrade.onTime);
+        expect(sub1.read().wrongPlayedNotes, isEmpty);
+
+        // Start replacement key2 on same route BEFORE key1 autoDisposes -> key1 disposal must NOT clobber key2!
+        final sub2 = container.listen(
+          tempoPracticeControllerProvider(key2),
+          (_, _) {},
+        );
+        addTearDown(sub2.close);
+        final stopCountBeforeKey2 = pcmOut.stopCalls;
+        container
+            .read(tempoPracticeControllerProvider(key2).notifier)
+            .setEnabled(true);
+        final chunksAfterKey2Beat1 = pcmOut.chunks.length;
+        expect(pauseSub.read(), isTrue);
+
+        // Close sub1 and pump 10ms -> ensures key1 autoDispose + microtask run AFTER key2 started Beat 1!
+        sub1.close();
+        await tester.pump(const Duration(milliseconds: 10));
+        expect(pauseSub.read(), isTrue);
+        expect(pcmOut.stopCalls, stopCountBeforeKey2);
+        expect(pcmOut.chunks.length, chunksAfterKey2Beat1);
+        expect(sub2.read().isEnabled, isTrue);
+
+        // Disposing the active owner key2 cleanly releases Wait pause & stops PCM audio.
+        sub2.close();
+        await tester.pump(const Duration(milliseconds: 10));
+        expect(pauseSub.read(), isFalse);
+        expect(pcmOut.stopCalls, stopCountBeforeKey2 + 1);
+      },
+    );
   });
 }

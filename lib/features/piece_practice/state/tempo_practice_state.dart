@@ -1,4 +1,5 @@
 import 'package:piano_exercises/features/piece_practice/domain/measure_loop_range.dart';
+import 'package:piano_exercises/features/piece_practice/domain/metronome_clock.dart';
 import 'package:piano_exercises/features/piece_practice/domain/tempo_mode_evaluator.dart';
 import 'package:piano_exercises/features/piece_practice/domain/timing_tolerance.dart';
 import 'package:piano_exercises/shared/music/music.dart';
@@ -107,6 +108,118 @@ final class TempoPracticeState {
   bool get isCompleted => isEnabled && status == TempoSessionStatus.completed;
 
   bool get isPaused => isEnabled && status == TempoSessionStatus.paused;
+
+  TempoPracticeState noPlayableStart({required int effectiveBpm}) => copyWith(
+    isEnabled: true,
+    status: TempoSessionStatus.noPlayableNotes,
+    effectiveBpm: effectiveBpm,
+    clearCountIn: true,
+    clearActiveSlice: true,
+    sliceHitGrades: const <int, TimingHitGrade>{},
+    clearWrongOverlay: true,
+    clearSummary: true,
+  );
+
+  TempoPracticeState pausedAtStart({
+    required TempoSliceTarget firstTarget,
+    required int effectiveBpm,
+    required bool isMidiDisconnected,
+  }) => copyWith(
+    isEnabled: true,
+    status: TempoSessionStatus.paused,
+    effectiveBpm: effectiveBpm,
+    clearCountIn: true,
+    activeSliceOrdinal: firstTarget.sliceOrdinal,
+    activeSliceIndex: firstTarget.sliceIndex,
+    activeMeasureNumber: firstTarget.measureNumber,
+    sliceHitGrades: const <int, TimingHitGrade>{},
+    clearWrongOverlay: true,
+    isMidiDisconnected: isMidiDisconnected,
+    isPausedByUser: false,
+    clearSummary: true,
+    onTimeCount: 0,
+    offBeatCount: 0,
+    missedCount: 0,
+  );
+
+  TempoPracticeState startingCountIn({
+    required MetronomeClock clock,
+    required TempoSliceTarget firstTarget,
+    required MetronomeBeatEvent? initialBeat,
+  }) => copyWith(
+    isEnabled: true,
+    status: TempoSessionStatus.countingIn,
+    effectiveBpm: clock.effectiveBpm,
+    countInBeat: initialBeat?.beatNumber ?? 1,
+    countInTotalBeats: clock.countInBeats,
+    countInBeatLabel:
+        initialBeat?.countInLabel ?? 'Count-in 1 / ${clock.countInBeats}',
+    activeSliceOrdinal: firstTarget.sliceOrdinal,
+    activeSliceIndex: firstTarget.sliceIndex,
+    activeMeasureNumber: firstTarget.measureNumber,
+    sliceHitGrades: const <int, TimingHitGrade>{},
+    clearWrongOverlay: true,
+    isMidiDisconnected: false,
+    isPausedByUser: false,
+    clearSummary: true,
+    runId: runId + 1,
+    onTimeCount: 0,
+    offBeatCount: 0,
+    missedCount: 0,
+  );
+
+  TempoPracticeState completedRun({
+    required TempoRunSummary summary,
+    int? wrongSliceIndex,
+    List<StaffNote>? wrongPlayedNotes,
+    bool clearWrongOverlay = false,
+  }) => copyWith(
+    status: TempoSessionStatus.completed,
+    clearCountIn: true,
+    sliceHitGrades: summary.hitGradesBySliceIndex,
+    wrongOverlaySliceIndex: wrongSliceIndex,
+    wrongPlayedNotes: wrongPlayedNotes,
+    clearWrongOverlay:
+        clearWrongOverlay ||
+        (wrongPlayedNotes != null && wrongPlayedNotes.isEmpty),
+    lastSummary: summary,
+    onTimeCount: summary.onTimeCount,
+    offBeatCount: summary.offBeatCount,
+    missedCount: summary.missedCount,
+  );
+
+  TempoPracticeState syncedFromTimeline({
+    required MetronomeBeatEvent? countInBeat,
+    required TempoTimelineSlice? playhead,
+    required TempoModeEvaluator evaluator,
+    int? wrongSliceIndex,
+    List<StaffNote>? wrongPlayedNotes,
+    bool clearWrongOverlay = false,
+  }) => copyWith(
+    status: countInBeat != null
+        ? TempoSessionStatus.countingIn
+        : TempoSessionStatus.playing,
+    countInBeat: countInBeat?.beatNumber,
+    countInTotalBeats: countInBeat?.beatsPerMeasure,
+    countInBeatLabel: countInBeat?.countInLabel,
+    clearCountIn: countInBeat == null,
+    activeSliceOrdinal: playhead?.sliceOrdinal,
+    activeSliceIndex: playhead?.sliceIndex,
+    activeMeasureNumber: playhead?.measureNumber ?? activeMeasureNumber,
+    sliceHitGrades: evaluator.hitGradesBySliceIndex,
+    wrongOverlaySliceIndex: clearWrongOverlay
+        ? null
+        : (wrongSliceIndex ?? wrongOverlaySliceIndex),
+    wrongPlayedNotes: clearWrongOverlay
+        ? const <StaffNote>[]
+        : (wrongPlayedNotes != null && wrongPlayedNotes.isNotEmpty
+              ? wrongPlayedNotes
+              : this.wrongPlayedNotes),
+    clearWrongOverlay: clearWrongOverlay,
+    onTimeCount: evaluator.onTimeCount,
+    offBeatCount: evaluator.offBeatCount,
+    missedCount: evaluator.missedCount,
+  );
 
   TempoPracticeState copyWith({
     bool? isEnabled,

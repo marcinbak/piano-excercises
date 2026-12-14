@@ -1,6 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:piano_exercises/features/piece_practice/domain/hand_mode.dart';
 import 'package:piano_exercises/features/piece_practice/domain/measure_loop_range.dart';
+import 'package:piano_exercises/features/piece_practice/domain/metronome_clock.dart';
 import 'package:piano_exercises/features/piece_practice/domain/tempo_mode_evaluator.dart';
 import 'package:piano_exercises/features/piece_practice/domain/timing_tolerance.dart';
 import 'package:piano_exercises/shared/music/music.dart';
@@ -339,5 +340,174 @@ void main() {
         TimingHitGrade.onTime,
       );
     });
+
+    test('guards +1 resync on consecutive repeated eighth notes and staggered partial chords', () {
+      final eighth = DurationValue(base: NoteBaseDuration.eighth);
+      final repeatedEighths = ScoreTimelineReducer.reduce(
+        title: 'Repeated Eighths',
+        initialTempo: TempoMark(120), // 500ms/quarter -> 250ms/eighth
+        measures: <MeasureTimelineInput>[
+          MeasureTimelineInput(
+            measureNumber: 1,
+            notes: <NoteTimelineInput>[
+              NoteTimelineInput(
+                clef: Clef.treble,
+                diatonicNote: DiatonicNote.c,
+                octave: 4,
+                beatOffset: const RationalBeats.zero(),
+                duration: eighth,
+              ),
+              NoteTimelineInput(
+                clef: Clef.treble,
+                diatonicNote: DiatonicNote.c,
+                octave: 4,
+                beatOffset: RationalBeats(1, 2),
+                duration: eighth,
+              ),
+            ],
+            rests: const <RestTimelineInput>[],
+          ),
+        ],
+      );
+      final repeatedEval = TempoModeEvaluator.forScore(
+        score: repeatedEighths,
+        handMode: HandMode.right,
+        tolerance: TimingTolerance.relaxed, // ±180 / ±320ms
+      );
+      // Targets at 2000ms and 2250ms. Strike at 2130ms (+130ms = onTime for target 0, closer to 2250ms).
+      final first = repeatedEval.onChordFlush(
+        playedPitches: <MidiNote>{MidiNote.fromNumber(60)},
+        flushElapsedMs: 2130,
+      );
+      expect(first.events.single.sliceIndex, 0);
+      expect(first.events.single.grade, TimingHitGrade.onTime);
+
+      final second = repeatedEval.onChordFlush(
+        playedPitches: <MidiNote>{MidiNote.fromNumber(60)},
+        flushElapsedMs: 2270,
+      );
+      expect(second.events.single.sliceIndex, 1);
+      expect(second.events.single.grade, TimingHitGrade.onTime);
+
+      // Staggered chord {C4, E4} at 2000ms followed by {E4} at 2250ms must complete chord without dropping partial.
+      final staggeredChord = ScoreTimelineReducer.reduce(
+        title: 'Staggered Chord',
+        initialTempo: TempoMark(120),
+        measures: <MeasureTimelineInput>[
+          MeasureTimelineInput(
+            measureNumber: 1,
+            notes: <NoteTimelineInput>[
+              NoteTimelineInput(
+                clef: Clef.treble,
+                diatonicNote: DiatonicNote.c,
+                octave: 4,
+                beatOffset: const RationalBeats.zero(),
+                duration: eighth,
+              ),
+              NoteTimelineInput(
+                clef: Clef.treble,
+                diatonicNote: DiatonicNote.e,
+                octave: 4,
+                beatOffset: const RationalBeats.zero(),
+                duration: eighth,
+              ),
+              NoteTimelineInput(
+                clef: Clef.treble,
+                diatonicNote: DiatonicNote.e,
+                octave: 4,
+                beatOffset: RationalBeats(1, 2),
+                duration: eighth,
+              ),
+            ],
+            rests: const <RestTimelineInput>[],
+          ),
+        ],
+      );
+      final chordEval = TempoModeEvaluator.forScore(
+        score: staggeredChord,
+        handMode: HandMode.right,
+        tolerance: TimingTolerance.relaxed,
+      );
+      final part1 = chordEval.onChordFlush(
+        playedPitches: <MidiNote>{MidiNote.fromNumber(60)},
+        flushElapsedMs: 2000,
+      );
+      expect(part1.events, isEmpty);
+      final part2 = chordEval.onChordFlush(
+        playedPitches: <MidiNote>{MidiNote.fromNumber(64)},
+        flushElapsedMs: 2140,
+      );
+      expect(part2.events.single.sliceIndex, 0);
+      expect(part2.events.single.grade, TimingHitGrade.onTime);
+    });
+
+    test(
+      'caps mistake log entries and total timeline duration on extreme scores',
+      () {
+        final quarter = DurationValue(base: NoteBaseDuration.quarter);
+        final manyMeasures = ScoreTimelineReducer.reduce(
+          title: 'Long Study',
+          initialTempo: TempoMark(120),
+          measures: <MeasureTimelineInput>[
+            for (var m = 1; m <= 52; m += 1)
+              MeasureTimelineInput(
+                measureNumber: m,
+                notes: <NoteTimelineInput>[
+                  for (var b = 0; b < 4; b += 1)
+                    NoteTimelineInput(
+                      clef: Clef.treble,
+                      diatonicNote: DiatonicNote.c,
+                      octave: 4,
+                      beatOffset: RationalBeats(b),
+                      duration: quarter,
+                    ),
+                ],
+                rests: const <RestTimelineInput>[],
+              ),
+          ],
+        );
+        final longEval = TempoModeEvaluator.forScore(
+          score: manyMeasures,
+          handMode: HandMode.right,
+          tolerance: TimingTolerance.standard,
+        );
+        longEval.advanceTo(longEval.runEndMs);
+        final summary = longEval.buildSummary();
+        expect(summary.missedCount, 208);
+        expect(
+          summary.mistakes,
+          hasLength(TempoModeEvaluator.defaultMaxMistakesPerRun),
+        );
+
+        final hugeScore = Score(
+          title: 'Huge',
+          scale: Scale.fromKeySignature(KeySignature.cMajor),
+          initialTempo: TempoMark(60),
+          timeSignature: TimeSignature(4, 4),
+          measures: <ScoreMeasure>[
+            ScoreMeasure(
+              measureNumber: 1,
+              slices: <ScoreSlice>[
+                ScoreSlice(
+                  sliceIndex: 0,
+                  measureNumber: 1,
+                  beatOffset: const RationalBeats.zero(),
+                  beatDuration: RationalBeats(10000),
+                ),
+              ],
+            ),
+          ],
+        );
+        final boundedEval = TempoModeEvaluator.forScore(
+          score: hugeScore,
+          handMode: HandMode.right,
+          tolerance: TimingTolerance.standard,
+        );
+        expect(
+          boundedEval.performanceEndMs,
+          lessThanOrEqualTo(MetronomeClock.maxScheduleDurationUs ~/ 1000),
+        );
+      },
+    );
   });
 }

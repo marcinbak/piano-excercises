@@ -109,70 +109,111 @@ final class MetronomeClock {
       activeBpm = score.measures[m].tempoMark?.bpm ?? activeBpm;
     }
 
+    final countInTs = activeTs;
     final countInScaledBpm = (activeBpm * safeScale).clamp(15.0, 999.0);
-    final countInBeatUs = _beatDurationUs(activeTs.beatType, countInScaledBpm);
-    final countInTotalUs = activeTs.beats * countInBeatUs;
+    final countInBeatUs = _beatDurationUs(countInTs.beatType, countInScaledBpm);
+    final countInTotalUs = math.min(
+      countInTs.beats * countInBeatUs,
+      maxScheduleDurationUs,
+    );
     final countInDurationMs = countInTotalUs ~/ 1000;
+    final beats = _buildCountInBeats(countInTs, countInBeatUs);
 
-    final beats = <MetronomeBeatEvent>[
-      for (var b = 0; b < activeTs.beats; b += 1)
-        MetronomeBeatEvent(
-          beatNumber: b + 1,
-          beatsPerMeasure: activeTs.beats,
-          isAccented: b == 0,
-          isCountIn: true,
-          measureNumber: 0,
-          scheduledMs: (b * countInBeatUs) ~/ 1000,
-        ),
-    ];
-
-    var cursorUs = countInTotalUs;
-    if (score.measures.isNotEmpty && startMeasure <= endMeasure) {
-      for (var m = startMeasure; m <= endMeasure; m += 1) {
-        final measure = score.measures[m];
-        activeTs = measure.timeSignature ?? activeTs;
-        activeBpm = measure.tempoMark?.bpm ?? activeBpm;
-        final scaledBpm = (activeBpm * safeScale).clamp(15.0, 999.0);
-        final usPerQuarter = 60000000.0 / scaledBpm;
-        final beatUs = _beatDurationUs(activeTs.beatType, scaledBpm);
-        final writtenMeasureUs = _measureDurationUs(
-          measure,
-          usPerQuarter,
-          activeTs,
-        );
-        final beatCount = math.max(
-          1,
-          math.min(activeTs.beats, (writtenMeasureUs / beatUs).ceil()),
-        );
-        for (var b = 0; b < beatCount; b += 1) {
-          final offsetUs = b * beatUs;
-          if (offsetUs >= writtenMeasureUs) {
-            break;
-          }
-          beats.add(
-            MetronomeBeatEvent(
-              beatNumber: b + 1,
-              beatsPerMeasure: activeTs.beats,
-              isAccented: b == 0,
-              isCountIn: false,
-              measureNumber: measure.measureNumber > 0
-                  ? measure.measureNumber
-                  : m + 1,
-              scheduledMs: (cursorUs + offsetUs) ~/ 1000,
-            ),
-          );
-        }
-        cursorUs += writtenMeasureUs;
-      }
-    }
+    final cursorUs = (score.measures.isNotEmpty && startMeasure <= endMeasure)
+        ? _appendMeasureBeats(
+            score: score,
+            startMeasure: startMeasure,
+            endMeasure: endMeasure,
+            initialTs: countInTs,
+            initialBpm: activeBpm,
+            safeScale: safeScale,
+            initialCursorUs: countInTotalUs,
+            beats: beats,
+          )
+        : countInTotalUs;
 
     return MetronomeClock._(
-      countInTimeSignature: activeTs,
+      countInTimeSignature: countInTs,
       effectiveBpm: countInScaledBpm.round(),
       countInDurationMs: countInDurationMs,
       totalDurationMs: cursorUs ~/ 1000,
       beats: beats,
     );
+  }
+
+  /// Upper bound (`1 hour`) preventing crafted long scores from stalling Tempo-Mode.
+  static const int maxScheduleDurationUs = 3600 * 1000 * 1000;
+
+  static List<MetronomeBeatEvent> _buildCountInBeats(
+    TimeSignature ts,
+    int beatUs,
+  ) {
+    return <MetronomeBeatEvent>[
+      for (var b = 0; b < ts.beats; b += 1)
+        MetronomeBeatEvent(
+          beatNumber: b + 1,
+          beatsPerMeasure: ts.beats,
+          isAccented: b == 0,
+          isCountIn: true,
+          measureNumber: 0,
+          scheduledMs: math.min(b * beatUs, maxScheduleDurationUs) ~/ 1000,
+        ),
+    ];
+  }
+
+  static int _appendMeasureBeats({
+    required Score score,
+    required int startMeasure,
+    required int endMeasure,
+    required TimeSignature initialTs,
+    required int initialBpm,
+    required double safeScale,
+    required int initialCursorUs,
+    required List<MetronomeBeatEvent> beats,
+  }) {
+    var activeTs = initialTs;
+    var activeBpm = initialBpm;
+    var cursorUs = initialCursorUs;
+    for (var m = startMeasure; m <= endMeasure; m += 1) {
+      if (cursorUs >= maxScheduleDurationUs) {
+        break;
+      }
+      final measure = score.measures[m];
+      activeTs = measure.timeSignature ?? activeTs;
+      activeBpm = measure.tempoMark?.bpm ?? activeBpm;
+      final scaledBpm = (activeBpm * safeScale).clamp(15.0, 999.0);
+      final usPerQuarter = 60000000.0 / scaledBpm;
+      final beatUs = _beatDurationUs(activeTs.beatType, scaledBpm);
+      final rawMeasureUs = _measureDurationUs(measure, usPerQuarter, activeTs);
+      final measureUs = math.min(
+        rawMeasureUs,
+        maxScheduleDurationUs - cursorUs,
+      );
+      final beatCount = math.max(
+        1,
+        math.min(activeTs.beats, (measureUs / beatUs).ceil()),
+      );
+      for (var b = 0; b < beatCount; b += 1) {
+        final offsetUs = b * beatUs;
+        if (offsetUs >= measureUs) {
+          break;
+        }
+        beats.add(
+          MetronomeBeatEvent(
+            beatNumber: b + 1,
+            beatsPerMeasure: activeTs.beats,
+            isAccented: b == 0,
+            isCountIn: false,
+            measureNumber: measure.measureNumber > 0
+                ? measure.measureNumber
+                : m + 1,
+            scheduledMs: (cursorUs + offsetUs) ~/ 1000,
+          ),
+        );
+      }
+      cursorUs += measureUs;
+    }
+    return cursorUs;
   }
 
   final TimeSignature countInTimeSignature;
@@ -233,17 +274,24 @@ final class MetronomeClock {
     TimeSignature activeTs,
   ) {
     if (measure.slices.isEmpty) {
-      return math.max(
-        1000,
-        (activeTs.measureQuarterBeats.toDouble * usPerQuarter).round(),
+      return math.min(
+        maxScheduleDurationUs,
+        math.max(
+          1000,
+          (activeTs.measureQuarterBeats.toDouble * usPerQuarter).round(),
+        ),
       );
     }
     var sumUs = 0;
     for (final slice in measure.slices) {
-      sumUs += math.max(
+      final sliceUs = math.max(
         1000,
         (slice.beatDuration.toDouble * usPerQuarter).round(),
       );
+      sumUs = math.min(maxScheduleDurationUs, sumUs + sliceUs);
+      if (sumUs >= maxScheduleDurationUs) {
+        break;
+      }
     }
     return sumUs;
   }

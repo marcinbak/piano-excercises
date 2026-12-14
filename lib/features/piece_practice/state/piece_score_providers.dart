@@ -115,3 +115,14 @@ final practicePlaybackPausedProvider = NotifierProvider.autoDispose
     .family<PracticePlaybackPausedNotifier, bool, int>(
       PracticePlaybackPausedNotifier.new,
     );
+
+/// Mutable per-route token slot identifying which controller owns Tempo audio & Wait pause.
+/// Uses a plain reference object so `ref.onDispose` can check ownership without reading provider state.
+final class ActiveTempoOwnerSlot {
+  Object? current;
+}
+
+final activeTempoSessionOwnerProvider = Provider.autoDispose
+    .family<ActiveTempoOwnerSlot, int>(
+      (ref, routeId) => ActiveTempoOwnerSlot(),
+    );

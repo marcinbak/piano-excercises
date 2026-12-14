@@ -7,8 +7,7 @@ import 'package:piano_exercises/features/midi/midi.dart';
 import 'package:piano_exercises/features/piece_learning/state/learning_providers.dart';
 import 'package:piano_exercises/features/piece_learning/state/learning_session_controller.dart';
 import 'package:piano_exercises/features/piece_learning/state/learning_stage_mapper.dart';
-import 'package:piano_exercises/features/piece_learning/ui/guided_practice_banners.dart';
-import 'package:piano_exercises/features/piece_learning/ui/guided_practice_header.dart';
+import 'package:piano_exercises/features/piece_learning/ui/guided_practice_body.dart';
 import 'package:piano_exercises/features/piece_learning/ui/guided_practice_sheets.dart';
 import 'package:piano_exercises/features/piece_practice/piece_practice.dart';
 import 'package:piano_exercises/features/score_playback/score_playback.dart';
@@ -138,6 +137,19 @@ class _GuidedPracticeScreenState extends ConsumerState<GuidedPracticeScreen> {
             ),
     );
 
+    final callbacks = GuidedPracticeBodyCallbacks(
+      isCompactHeight: isCompactHeight,
+      canStartPlayback: canStartPlayback,
+      onRemoveAndClose: () => unawaited(_removeAndClose()),
+      onOpenMidiScreen: () => unawaited(_openMidiScreen()),
+      onRotateQuarterTurn: () => setState(() {
+        final current =
+            _quarterTurns ?? defaultFullscreenQuarterTurns(screenSize);
+        _quarterTurns = (current + 1) % 4;
+      }),
+      onExitFullscreen: _exitFullscreen,
+    );
+
     return PopScope(
       canPop: !_isFullscreen,
       onPopInvokedWithResult: (didPop, _) {
@@ -187,137 +199,38 @@ class _GuidedPracticeScreenState extends ConsumerState<GuidedPracticeScreen> {
               ),
         body: SafeArea(
           child: _isFullscreen && activeScore != null && practiceState != null
-              ? PieceScoreFullscreenView(
+              ? GuidedFullscreenBody(
                   quarterTurns:
                       _quarterTurns ??
                       defaultFullscreenQuarterTurns(screenSize),
-                  isPlaying: playbackState.isPlaying,
-                  onTogglePlayback: playbackState.isPlaying
-                      ? playbackController.stop
-                      : (canStartPlayback
-                            ? () => startGuidedSectionPlayback(
-                                activeScore,
-                                handMode,
-                                sessionState.activeSection,
-                                playbackController,
-                              )
-                            : null),
-                  onRotateQuarterTurn: () => setState(() {
-                    final current =
-                        _quarterTurns ??
-                        defaultFullscreenQuarterTurns(screenSize);
-                    _quarterTurns = (current + 1) % 4;
-                  }),
-                  onExitFullscreen: _exitFullscreen,
-                  child: GuidedScoreArea(
-                    sessionState: sessionState,
-                    practiceState: practiceState,
-                    practiceController: practiceController,
+                  activeScore: activeScore,
+                  sessionState: sessionState,
+                  controller: controller,
+                  practiceState: (
+                    state: practiceState,
+                    controller: practiceController,
                     tempoState: tempoState,
-                    playbackSliceIndex: playbackState.isPlaying
-                        ? playbackState.activeSliceIndex
-                        : null,
-                    onRetry: controller.retryLoad,
-                    onStopPlayback: playbackController.stop,
-                    isCompact: true,
                   ),
+                  playbackState: (
+                    state: playbackState,
+                    controller: playbackController,
+                  ),
+                  callbacks: callbacks,
                 )
-              : Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: <Widget>[
-                    if (sessionState.activeStage != null &&
-                        sessionState.activeSection != null &&
-                        sessionState.snapshot != null)
-                      GuidedPracticeHeader(
-                        sessionState: sessionState,
-                        tempoState: tempoState,
-                        currentMeasureNumber: currentGuidedMeasureNumber(
-                          activeScore,
-                          practiceState,
-                        ),
-                        isCompact: isCompactHeight,
-                        onSelectSection: (section) {
-                          playbackController.stop();
-                          unawaited(controller.selectSection(section));
-                        },
-                        onSelectHand: (hand) {
-                          playbackController.stop();
-                          unawaited(controller.setHandScope(hand));
-                        },
-                        onToggleWhiteKeys: (enabled) {
-                          playbackController.stop();
-                          unawaited(controller.setWhiteKeysEnabled(enabled));
-                        },
-                        onSelectMode: (mode) {
-                          playbackController.stop();
-                          unawaited(controller.setLearningMode(mode));
-                        },
-                        onSelectTolerance: (preset) {
-                          playbackController.stop();
-                          unawaited(controller.setTimingTolerance(preset));
-                        },
-                        onSelectTempoSpeed: (pct) {
-                          playbackController.stop();
-                          unawaited(controller.setTempoSpeedPercent(pct));
-                        },
-                        onRestartTempo: tempoController == null
-                            ? null
-                            : () {
-                                playbackController.stop();
-                                tempoController.startRun();
-                              },
-                      ),
-                    if (sessionState.loadError != null)
-                      GuidedErrorBanner(
-                        error: sessionState.loadError!,
-                        onRetry: controller.retryLoad,
-                        onRemove: () => unawaited(_removeAndClose()),
-                      )
-                    else if (sessionState.isMidiDisconnected)
-                      GuidedMidiDisconnectBanner(
-                        onReconnect: () => unawaited(_openMidiScreen()),
-                      )
-                    else if (sessionState.showWaitModeFallback)
-                      GuidedWaitFallbackBanner(
-                        consecutiveFailures:
-                            sessionState.consecutiveTempoFailures,
-                        onSwitchToWaitMode: () =>
-                            unawaited(controller.fallbackToWaitMode()),
-                      ),
-                    Expanded(
-                      child: GuidedScoreArea(
-                        sessionState: sessionState,
-                        practiceState: practiceState,
-                        practiceController: practiceController,
-                        tempoState: tempoState,
-                        playbackSliceIndex: playbackState.isPlaying
-                            ? playbackState.activeSliceIndex
-                            : null,
-                        onRetry: controller.retryLoad,
-                        onStopPlayback: playbackController.stop,
-                        isCompact: isCompactHeight,
-                      ),
-                    ),
-                    if (activeScore != null && practiceState != null)
-                      PieceScoreTransportDock(
-                        cursor: cursor,
-                        isCompact: isCompactHeight,
-                        playbackControls: ScorePlaybackControls(
-                          keyPrefix: 'learn_playback',
-                          isPlaying: playbackState.isPlaying,
-                          hasPlayableNotes: activeScore.slices.any(
-                            (s) => s.requiresAnyAttack,
-                          ),
-                          onPlay: () => startGuidedSectionPlayback(
-                            activeScore,
-                            handMode,
-                            sessionState.activeSection,
-                            playbackController,
-                          ),
-                          onStop: playbackController.stop,
-                        ),
-                      ),
-                  ],
+              : GuidedMainPracticeBody(
+                  sessionState: sessionState,
+                  controller: controller,
+                  practice: (
+                    state: practiceState,
+                    controller: practiceController,
+                  ),
+                  tempo: (state: tempoState, controller: tempoController),
+                  playback: (
+                    state: playbackState,
+                    controller: playbackController,
+                  ),
+                  cursor: cursor,
+                  callbacks: callbacks,
                 ),
         ),
       ),
