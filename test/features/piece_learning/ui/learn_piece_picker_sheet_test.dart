@@ -154,4 +154,36 @@ void main() {
     expect(find.text('Ode to Joy'), findsOneWidget);
     expect(find.text('Für Elise'), findsOneWidget);
   });
+
+  testWidgets(
+    'LearnPiecePickerSheet handles compact phone with open keyboard without overflow',
+    (tester) async {
+      tester.view.physicalSize = const Size(375, 667);
+      tester.view.devicePixelRatio = 1.0;
+      tester.view.viewInsets = const FakeViewPadding(bottom: 320);
+      addTearDown(tester.view.reset);
+
+      await tester.pumpWidget(
+        buildHost(<Piece>[ode, furElise, minuet], (_) {}),
+      );
+      await tester.tap(find.text('Open Picker'));
+      await tester.pumpAndSettle();
+
+      expect(tester.takeException(), isNull);
+      expect(find.text('Ode to Joy'), findsOneWidget);
+
+      await tester.enterText(
+        find.byKey(const ValueKey<String>('learn-picker-search-field')),
+        'unmatched query text that is long enough to test clipping cleanly',
+      );
+      await tester.pumpAndSettle();
+
+      expect(tester.takeException(), isNull);
+      expect(
+        find.byKey(const ValueKey<String>('learn-picker-no-matches')),
+        findsOneWidget,
+      );
+      expect(find.text('Clear search'), findsOneWidget);
+    },
+  );
 }
