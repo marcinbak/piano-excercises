@@ -23,3 +23,9 @@
 - **Symptom:** Wrapping batch score extraction or parsing in `Isolate.run` stalls `FakeAsync` widget tests and fails on test doubles.
 - **Root cause:** `Isolate.run` leaves the `FakeAsync` zone and rejects closures or non-sendable `ScoreParser` fakes.
 - **Fix:** Parse on the main isolate and yield `Future<void>.delayed(Duration.zero)` every `8` entries in [FilePickerScoreImporter](../../lib/features/catalog/data/file_picker_score_importer.dart) and [ZipBundleScoreExtractor](../../lib/features/catalog/data/zip_bundle_score_extractor.dart).
+
+## `INSERT OR REPLACE` cascades child deletes on parent tables
+
+- **Symptom:** Updating a `learning_plans` row wipes child `section_mastery` and `practice_mistake_events` rows.
+- **Root cause:** SQLite `INSERT OR REPLACE` deletes conflicting parent rows first, triggering `ON DELETE CASCADE` on child foreign keys.
+- **Fix:** Run transactional `UPDATE` then `INSERT` on zero updated rows ([sqlite_learning_repository.dart](../../lib/features/piece_learning/data/sqlite_learning_repository.dart)).

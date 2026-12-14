@@ -29,3 +29,9 @@
 - **Symptom:** Pushing a second `PieceScoreScreen` or `ScoreEditorScreen` inherits or overwrites the parent route's paused state.
 - **Root cause:** A single global `practicePausedProvider` or `scoreEditorPausedProvider` shares modal pause state across stacked routes.
 - **Fix:** Isolate per-route pauses with `practiceRoutePausedProvider` ([piece_score_providers.dart](../../lib/features/piece_practice/state/piece_score_providers.dart)) and `scoreEditorSessionPausedProvider` ([score_editor_providers.dart](../../lib/features/score_editor/state/score_editor_providers.dart)).
+
+## `AsyncValue.when` skips `loading` during provider refresh
+
+- **Symptom:** Invalidating a family `FutureProvider` leaves listeners displaying stale data instead of entering loading state.
+- **Root cause:** Riverpod 3 `AsyncValue.when` defaults `skipLoadingOnRefresh` to `true`, so reloads with prior data skip `loading`.
+- **Fix:** Check `asyncValue.isLoading` explicitly or pass `skipLoadingOnRefresh: false` ([learning_session_controller.dart](../../lib/features/piece_learning/state/learning_session_controller.dart)).
