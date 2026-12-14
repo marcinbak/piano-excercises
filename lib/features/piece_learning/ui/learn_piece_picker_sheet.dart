@@ -90,6 +90,86 @@ class _LearnPiecePickerSheetState extends ConsumerState<LearnPiecePickerSheet> {
     Navigator.of(context).pop(piece);
   }
 
+  List<Widget> _buildBodySlivers(
+    BuildContext context,
+    AsyncValue<List<Piece>> piecesAsync,
+  ) {
+    final tokens = context.semanticColors;
+    final textTheme = Theme.of(context).textTheme;
+    return piecesAsync.when(
+      skipLoadingOnRefresh: false,
+      loading: () => <Widget>[
+        const SliverToBoxAdapter(
+          child: SizedBox(
+            height: 160,
+            child: Center(
+              child: LinearProgressIndicator(
+                key: ValueKey<String>('learn-picker-loading'),
+              ),
+            ),
+          ),
+        ),
+      ],
+      error: (error, _) => <Widget>[
+        SliverToBoxAdapter(
+          child: _PickerErrorCard(
+            error: error,
+            onRetry: () => ref.invalidate(unfilteredCatalogPiecesProvider),
+          ),
+        ),
+      ],
+      data: (pieces) {
+        if (pieces.isEmpty) {
+          return <Widget>[
+            SliverToBoxAdapter(
+              child: Padding(
+                padding: const EdgeInsets.symmetric(vertical: AppSpacing.xxl),
+                child: Text(
+                  'Your Library has no imported scores yet.',
+                  style: textTheme.bodyMedium?.copyWith(
+                    color: tokens.textMuted,
+                  ),
+                  textAlign: TextAlign.center,
+                ),
+              ),
+            ),
+          ];
+        }
+        final filtered = _filterPieces(pieces);
+        return <Widget>[
+          SliverToBoxAdapter(
+            child: Padding(
+              padding: const EdgeInsets.only(bottom: AppSpacing.md),
+              child: _PickerSearchField(
+                controller: _searchController,
+                searchText: _searchText,
+                onChanged: (value) => setState(() => _searchText = value),
+                onClear: _clearSearch,
+              ),
+            ),
+          ),
+          if (filtered.isEmpty)
+            SliverToBoxAdapter(
+              child: _PickerNoMatchesView(
+                query: _searchText.trim(),
+                onClear: _clearSearch,
+              ),
+            )
+          else
+            SliverList.separated(
+              key: const ValueKey<String>('learn-picker-list'),
+              itemCount: filtered.length,
+              separatorBuilder: (_, _) => const SizedBox(height: AppSpacing.sm),
+              itemBuilder: (context, index) => _PickerPieceTile(
+                piece: filtered[index],
+                onTap: () => _selectPiece(filtered[index]),
+              ),
+            ),
+        ];
+      },
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final tokens = context.semanticColors;
@@ -109,74 +189,124 @@ class _LearnPiecePickerSheetState extends ConsumerState<LearnPiecePickerSheet> {
         top: false,
         child: ConstrainedBox(
           constraints: BoxConstraints(maxHeight: availableHeight),
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(
-              AppSpacing.lg,
-              0,
-              AppSpacing.lg,
-              AppSpacing.lg,
-            ),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: <Widget>[
-                Text('Choose Piece to Learn', style: textTheme.titleLarge),
-                const SizedBox(height: AppSpacing.xs),
-                Text(
-                  'Pick a Library score to generate progressive stages and 4-bar coaching.',
-                  style: textTheme.bodySmall?.copyWith(color: tokens.textMuted),
+          child: CustomScrollView(
+            shrinkWrap: true,
+            slivers: <Widget>[
+              SliverPadding(
+                padding: const EdgeInsets.fromLTRB(
+                  AppSpacing.lg,
+                  0,
+                  AppSpacing.lg,
+                  AppSpacing.lg,
                 ),
-                const SizedBox(height: AppSpacing.md),
-                Flexible(
-                  child: piecesAsync.when(
-                    loading: () => const SizedBox(
-                      height: 160,
-                      child: Center(
-                        child: LinearProgressIndicator(
-                          key: ValueKey<String>('learn-picker-loading'),
-                        ),
-                      ),
-                    ),
-                    error: (error, _) => SingleChildScrollView(
-                      child: _PickerErrorCard(
-                        error: error,
-                        onRetry: () =>
-                            ref.invalidate(unfilteredCatalogPiecesProvider),
-                      ),
-                    ),
-                    data: (pieces) {
-                      if (pieces.isEmpty) {
-                        return SingleChildScrollView(
-                          child: Padding(
-                            padding: const EdgeInsets.symmetric(
-                              vertical: AppSpacing.xxl,
-                            ),
-                            child: Text(
-                              'Your Library has no imported scores yet.',
-                              style: textTheme.bodyMedium?.copyWith(
-                                color: tokens.textMuted,
-                              ),
-                              textAlign: TextAlign.center,
+                sliver: SliverMainAxisGroup(
+                  slivers: <Widget>[
+                    SliverToBoxAdapter(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: <Widget>[
+                          Text(
+                            'Choose Piece to Learn',
+                            style: textTheme.titleLarge,
+                          ),
+                          const SizedBox(height: AppSpacing.xs),
+                          Text(
+                            'Pick a Library score to generate progressive stages and 4-bar coaching.',
+                            style: textTheme.bodySmall?.copyWith(
+                              color: tokens.textMuted,
                             ),
                           ),
-                        );
-                      }
-                      return _PickerSearchBody(
-                        controller: _searchController,
-                        searchText: _searchText,
-                        filteredPieces: _filterPieces(pieces),
-                        onSearchChanged: (value) =>
-                            setState(() => _searchText = value),
-                        onClearSearch: _clearSearch,
-                        onSelectPiece: _selectPiece,
-                      );
-                    },
-                  ),
+                          const SizedBox(height: AppSpacing.md),
+                        ],
+                      ),
+                    ),
+                    ..._buildBodySlivers(context, piecesAsync),
+                  ],
                 ),
-              ],
-            ),
+              ),
+            ],
           ),
         ),
+      ),
+    );
+  }
+}
+
+class _PickerSearchField extends StatelessWidget {
+  const _PickerSearchField({
+    required this.controller,
+    required this.searchText,
+    required this.onChanged,
+    required this.onClear,
+  });
+
+  final TextEditingController controller;
+  final String searchText;
+  final ValueChanged<String> onChanged;
+  final VoidCallback onClear;
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = context.semanticColors;
+    return TextField(
+      key: const ValueKey<String>('learn-picker-search-field'),
+      controller: controller,
+      textInputAction: TextInputAction.search,
+      inputFormatters: <TextInputFormatter>[
+        LengthLimitingTextInputFormatter(LearnPiecePickerSheet.maxSearchLength),
+      ],
+      onChanged: onChanged,
+      decoration: InputDecoration(
+        hintText: 'Search title, composer, key, or file',
+        prefixIcon: Icon(
+          Icons.search_rounded,
+          color: tokens.textMuted,
+          size: 20,
+        ),
+        isDense: true,
+        suffixIcon: searchText.isEmpty
+            ? null
+            : IconButton(
+                key: const ValueKey<String>('learn-picker-search-clear'),
+                tooltip: 'Clear search',
+                onPressed: onClear,
+                icon: Icon(
+                  Icons.close_rounded,
+                  color: tokens.textMuted,
+                  size: 20,
+                ),
+              ),
+      ),
+    );
+  }
+}
+
+class _PickerNoMatchesView extends StatelessWidget {
+  const _PickerNoMatchesView({required this.query, required this.onClear});
+
+  final String query;
+  final VoidCallback onClear;
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = context.semanticColors;
+    final textTheme = Theme.of(context).textTheme;
+    return Padding(
+      key: const ValueKey<String>('learn-picker-no-matches'),
+      padding: const EdgeInsets.symmetric(vertical: AppSpacing.md),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: <Widget>[
+          Text(
+            'No pieces match "$query".',
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
+            style: textTheme.bodyMedium?.copyWith(color: tokens.textMuted),
+            textAlign: TextAlign.center,
+          ),
+          const SizedBox(height: AppSpacing.sm),
+          OutlinedButton(onPressed: onClear, child: const Text('Clear search')),
+        ],
       ),
     );
   }
@@ -211,112 +341,6 @@ class _PickerErrorCard extends StatelessWidget {
           OutlinedButton(onPressed: onRetry, child: const Text('Retry')),
         ],
       ),
-    );
-  }
-}
-
-class _PickerSearchBody extends StatelessWidget {
-  const _PickerSearchBody({
-    required this.controller,
-    required this.searchText,
-    required this.filteredPieces,
-    required this.onSearchChanged,
-    required this.onClearSearch,
-    required this.onSelectPiece,
-  });
-
-  final TextEditingController controller;
-  final String searchText;
-  final List<Piece> filteredPieces;
-  final ValueChanged<String> onSearchChanged;
-  final VoidCallback onClearSearch;
-  final ValueChanged<Piece> onSelectPiece;
-
-  @override
-  Widget build(BuildContext context) {
-    final tokens = context.semanticColors;
-    final textTheme = Theme.of(context).textTheme;
-
-    return Column(
-      mainAxisSize: MainAxisSize.min,
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: <Widget>[
-        TextField(
-          key: const ValueKey<String>('learn-picker-search-field'),
-          controller: controller,
-          textInputAction: TextInputAction.search,
-          inputFormatters: <TextInputFormatter>[
-            LengthLimitingTextInputFormatter(
-              LearnPiecePickerSheet.maxSearchLength,
-            ),
-          ],
-          onChanged: onSearchChanged,
-          decoration: InputDecoration(
-            hintText: 'Search title, composer, key, or file',
-            prefixIcon: Icon(
-              Icons.search_rounded,
-              color: tokens.textMuted,
-              size: 20,
-            ),
-            isDense: true,
-            suffixIcon: searchText.isEmpty
-                ? null
-                : IconButton(
-                    key: const ValueKey<String>('learn-picker-search-clear'),
-                    tooltip: 'Clear search',
-                    onPressed: onClearSearch,
-                    icon: Icon(
-                      Icons.close_rounded,
-                      color: tokens.textMuted,
-                      size: 20,
-                    ),
-                  ),
-          ),
-        ),
-        const SizedBox(height: AppSpacing.md),
-        if (filteredPieces.isEmpty)
-          Flexible(
-            child: SingleChildScrollView(
-              key: const ValueKey<String>('learn-picker-no-matches'),
-              padding: const EdgeInsets.symmetric(vertical: AppSpacing.md),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: <Widget>[
-                  Text(
-                    'No pieces match "${searchText.trim()}".',
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
-                    style: textTheme.bodyMedium?.copyWith(
-                      color: tokens.textMuted,
-                    ),
-                    textAlign: TextAlign.center,
-                  ),
-                  const SizedBox(height: AppSpacing.sm),
-                  OutlinedButton(
-                    onPressed: onClearSearch,
-                    child: const Text('Clear search'),
-                  ),
-                ],
-              ),
-            ),
-          )
-        else
-          Flexible(
-            child: ListView.separated(
-              key: const ValueKey<String>('learn-picker-list'),
-              shrinkWrap: true,
-              itemCount: filteredPieces.length,
-              separatorBuilder: (_, _) => const SizedBox(height: AppSpacing.sm),
-              itemBuilder: (context, index) {
-                final piece = filteredPieces[index];
-                return _PickerPieceTile(
-                  piece: piece,
-                  onTap: () => onSelectPiece(piece),
-                );
-              },
-            ),
-          ),
-      ],
     );
   }
 }

@@ -186,4 +186,26 @@ void main() {
       expect(find.text('Clear search'), findsOneWidget);
     },
   );
+
+  testWidgets(
+    'LearnPiecePickerSheet handles landscape phone with open keyboard without overflow',
+    (tester) async {
+      tester.view.physicalSize = const Size(667, 375);
+      tester.view.devicePixelRatio = 1.0;
+      tester.view.viewInsets = const FakeViewPadding(bottom: 200);
+      addTearDown(tester.view.reset);
+
+      await tester.pumpWidget(
+        buildHost(<Piece>[ode, furElise, minuet], (_) {}),
+      );
+      await tester.tap(find.text('Open Picker'));
+      await tester.pumpAndSettle();
+
+      expect(tester.takeException(), isNull);
+      expect(
+        find.byKey(const ValueKey<String>('learn-picker-search-field')),
+        findsOneWidget,
+      );
+    },
+  );
 }
