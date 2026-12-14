@@ -35,3 +35,9 @@
 - **Symptom:** Invalidating a family `FutureProvider` leaves listeners displaying stale data instead of entering loading state.
 - **Root cause:** Riverpod 3 `AsyncValue.when` defaults `skipLoadingOnRefresh` to `true`, so reloads with prior data skip `loading`.
 - **Fix:** Check `asyncValue.isLoading` explicitly or pass `skipLoadingOnRefresh: false` ([learning_session_controller.dart](../../lib/features/piece_learning/state/learning_session_controller.dart)).
+
+## `autoDispose.family` disposal clobbering replacement key's shared state
+
+- **Symptom:** Switching `TempoSessionKey` on a route stops the replacement session's audio and clears its Wait-Mode pause gate.
+- **Root cause:** Riverpod runs the old family key's `ref.onDispose` after the replacement key mounts, flushing shared audio or resetting route state.
+- **Fix:** Store an ownership token in [ActiveTempoOwnerSlot](../../lib/features/piece_practice/state/piece_score_providers.dart) and guard shared cleanup in `ref.onDispose` with `identical` ([tempo_practice_controller.dart](../../lib/features/piece_practice/state/tempo_practice_controller.dart)).
