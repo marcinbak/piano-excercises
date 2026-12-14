@@ -64,11 +64,13 @@ abstract final class TempoTimelineBuilder {
     final endUs = _collectTimelineTargets(
       score: score,
       handMode: handMode,
-      startMeasure: startM,
-      endMeasure: endM,
-      defaultBpm: defaultBpm,
-      safeScale: safeScale,
-      countInMs: countInMs,
+      scope: (
+        startMeasure: startM,
+        endMeasure: endM,
+        defaultBpm: defaultBpm,
+        safeScale: safeScale,
+        countInMs: countInMs,
+      ),
       timelineSlices: timelineSlices,
       targets: targets,
     );
@@ -84,35 +86,38 @@ abstract final class TempoTimelineBuilder {
   static int _collectTimelineTargets({
     required Score score,
     required HandMode handMode,
-    required int startMeasure,
-    required int endMeasure,
-    required int defaultBpm,
-    required double safeScale,
-    required int countInMs,
+    required ({
+      int startMeasure,
+      int endMeasure,
+      int defaultBpm,
+      double safeScale,
+      int countInMs,
+    })
+    scope,
     required List<TempoTimelineSlice> timelineSlices,
     required List<TempoSliceTarget> targets,
   }) {
     var activeKey = score.scale.keySignature;
-    var activeBpm = score.initialTempo?.bpm ?? defaultBpm;
+    var activeBpm = score.initialTempo?.bpm ?? scope.defaultBpm;
     var ordinal = 0;
-    for (var m = 0; m < startMeasure; m += 1) {
+    for (var m = 0; m < scope.startMeasure; m += 1) {
       activeKey = score.measures[m].keySignature ?? activeKey;
       activeBpm = score.measures[m].tempoMark?.bpm ?? activeBpm;
       ordinal += score.measures[m].slices.length;
     }
 
     var cursorUs = math.min(
-      countInMs * 1000,
+      scope.countInMs * 1000,
       MetronomeClock.maxScheduleDurationUs,
     );
-    for (var m = startMeasure; m <= endMeasure; m += 1) {
+    for (var m = scope.startMeasure; m <= scope.endMeasure; m += 1) {
       if (cursorUs >= MetronomeClock.maxScheduleDurationUs) {
         break;
       }
       final measure = score.measures[m];
       activeKey = measure.keySignature ?? activeKey;
       activeBpm = measure.tempoMark?.bpm ?? activeBpm;
-      final scaledBpm = (activeBpm * safeScale).clamp(15.0, 999.0);
+      final scaledBpm = (activeBpm * scope.safeScale).clamp(15.0, 999.0);
       final usPerQuarter = 60000000.0 / scaledBpm;
 
       for (final slice in measure.slices) {
@@ -142,11 +147,13 @@ abstract final class TempoTimelineBuilder {
             _buildSliceTarget(
               slice: slice,
               handMode: handMode,
-              targetIndex: targets.length,
-              sliceOrdinal: sliceOrd,
-              measureIndex: m,
-              startMs: startMs,
-              endMs: endMs,
+              timing: (
+                targetIndex: targets.length,
+                sliceOrdinal: sliceOrd,
+                measureIndex: m,
+                startMs: startMs,
+                endMs: endMs,
+              ),
               activeKey: activeKey,
             ),
           );
@@ -160,11 +167,14 @@ abstract final class TempoTimelineBuilder {
   static TempoSliceTarget _buildSliceTarget({
     required ScoreSlice slice,
     required HandMode handMode,
-    required int targetIndex,
-    required int sliceOrdinal,
-    required int measureIndex,
-    required int startMs,
-    required int endMs,
+    required ({
+      int targetIndex,
+      int sliceOrdinal,
+      int measureIndex,
+      int startMs,
+      int endMs,
+    })
+    timing,
     required KeySignature activeKey,
   }) {
     final req = <MidiNote>{
@@ -176,13 +186,13 @@ abstract final class TempoTimelineBuilder {
         n.midiNote,
     }.difference(req);
     return TempoSliceTarget(
-      targetIndex: targetIndex,
-      sliceOrdinal: sliceOrdinal,
+      targetIndex: timing.targetIndex,
+      sliceOrdinal: timing.sliceOrdinal,
       sliceIndex: slice.sliceIndex,
-      measureIndex: measureIndex,
+      measureIndex: timing.measureIndex,
       measureNumber: slice.measureNumber,
-      expectedOnsetMs: startMs,
-      sliceEndMs: endMs,
+      expectedOnsetMs: timing.startMs,
+      sliceEndMs: timing.endMs,
       requiredPitches: req,
       sustainedPitches: sus,
       clef: PolyphonicEvaluator.referenceClefForSlice(slice, handMode),

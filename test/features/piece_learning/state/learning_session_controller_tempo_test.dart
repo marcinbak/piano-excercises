@@ -149,7 +149,7 @@ class _RecordingPcmOutput implements PcmAudioOutput {
 
 class _DelayedPlanLearningRepo implements LearningRepository {
   final InMemoryLearningRepository _delegate = InMemoryLearningRepository();
-  Completer<LearningPlan>? savePlanGate;
+  Completer<void>? recordMasteryGate;
 
   @override
   Future<List<LearningPlanSnapshot>> listPlans() => _delegate.listPlans();
@@ -159,18 +159,18 @@ class _DelayedPlanLearningRepo implements LearningRepository {
       _delegate.getPlanForPiece(pieceId);
 
   @override
-  Future<LearningPlan> upsertPlan(LearningPlan plan) async {
-    final gate = savePlanGate;
-    if (gate != null && !gate.isCompleted) {
-      savePlanGate = null;
-      return gate.future;
-    }
-    return _delegate.upsertPlan(plan);
-  }
+  Future<LearningPlan> upsertPlan(LearningPlan plan) =>
+      _delegate.upsertPlan(plan);
 
   @override
-  Future<void> recordMastery(SectionMasteryRecord record) =>
-      _delegate.recordMastery(record);
+  Future<void> recordMastery(SectionMasteryRecord record) async {
+    final gate = recordMasteryGate;
+    if (gate != null && !gate.isCompleted) {
+      recordMasteryGate = null;
+      await gate.future;
+    }
+    return _delegate.recordMastery(record);
+  }
 
   @override
   Future<void> logMistakeEvents(List<PracticeMistakeEvent> events) =>
@@ -639,9 +639,9 @@ void main() {
       expect(h.midiSink.allNotesOffChannels.length, allOffsAtNewStart);
       expect(h.container.read(practicePlaybackPausedProvider(11)), isTrue);
 
-      // Stall persistCompletedTempoRun on upsertPlan, switch back to Wait-Mode, then complete gate!
-      final gate = Completer<LearningPlan>();
-      delayedRepo.savePlanGate = gate;
+      // Stall persistCompletedTempoRun on recordMastery, switch back to Wait-Mode, then complete gate!
+      final gate = Completer<void>();
+      delayedRepo.recordMasteryGate = gate;
       await tester.pump(
         const Duration(milliseconds: 11000),
       ); // finishes Tempo loop
@@ -650,14 +650,16 @@ void main() {
       expect(h.sub.read().activeMode, LearningMode.wait);
       expect(h.sub.read().pendingCoachResult, isNull);
 
-      final currentSnapshot = await h.learningRepo.getPlanForPiece('p1');
-      gate.complete(currentSnapshot!.plan);
+      gate.complete();
       await tester.pump();
       await tester.pump();
 
-      // Stale Tempo completion must be discarded (no coach sheet / no route pause).
+      // Stale Tempo completion must be discarded without overwriting the Wait-Mode plan or pausing!
       expect(h.sub.read().pendingCoachResult, isNull);
       expect(h.container.read(practiceRoutePausedProvider(11)), isFalse);
+      final persisted = await h.learningRepo.getPlanForPiece('p1');
+      expect(persisted?.plan.activeMode, LearningMode.wait);
+      expect(persisted?.plan.weakSectionKey, isNull);
     },
   );
 }

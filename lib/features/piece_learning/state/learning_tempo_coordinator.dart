@@ -71,19 +71,21 @@ void bindTempoPracticeForTarget(
 }
 
 /// Evaluates a completed Tempo-Mode loop and persists mastery, `timingOffsetMs` logs, and plan ramp state.
+/// Returns `null` if [isStale] flips before persistence completes so stale plans never overwrite newer state.
 Future<
   ({
     LearningPlanSnapshot snapshot,
     CoachEvaluationResult coachResult,
     int consecutiveFailures,
     bool tempoMastered,
-  })
+  })?
 >
 persistCompletedTempoRun(
   Ref ref, {
   required LearningSessionState currentState,
   required TempoRunSummary runSummary,
   required int speedPercent,
+  bool Function()? isStale,
 }) async {
   final snapshot = currentState.snapshot!;
   final stage = currentState.activeStage!;
@@ -122,8 +124,8 @@ persistCompletedTempoRun(
     currentState: currentState,
     loopSummary: loopSummary,
     coachResult: coachResult,
-    speedPercent: speedPercent,
-    nowMs: nowMs,
+    timing: (speedPercent: speedPercent, nowMs: nowMs),
+    isStale: isStale,
   );
 }
 
@@ -133,21 +135,27 @@ Future<
     CoachEvaluationResult coachResult,
     int consecutiveFailures,
     bool tempoMastered,
-  })
+  })?
 >
 _persistTempoTelemetryAndPlan(
   Ref ref, {
   required LearningSessionState currentState,
   required TempoLoopSummary loopSummary,
   required CoachEvaluationResult coachResult,
-  required int speedPercent,
-  required int nowMs,
+  required ({int speedPercent, int nowMs}) timing,
+  bool Function()? isStale,
 }) async {
+  if (isStale?.call() ?? false) {
+    return null;
+  }
   final snapshot = currentState.snapshot!;
   final stage = currentState.activeStage!;
   final section = currentState.activeSection!;
   final plansNotifier = ref.read(learningPlansProvider.notifier);
   await plansNotifier.recordMastery(coachResult.updatedMastery);
+  if (isStale?.call() ?? false) {
+    return null;
+  }
 
   final generateId = ref.read(learningIdGeneratorProvider);
   final mistakeEvents = <PracticeMistakeEvent>[
@@ -166,10 +174,13 @@ _persistTempoTelemetryAndPlan(
         playedMidiNotes: entry.playedMidiNotes,
         hesitationMs: 0,
         timingOffsetMs: entry.timingOffsetMs,
-        occurredAtMs: nowMs,
+        occurredAtMs: timing.nowMs,
       ),
   ];
   await plansNotifier.logMistakeEvents(mistakeEvents);
+  if (isStale?.call() ?? false) {
+    return null;
+  }
 
   final details = coachResult.tempoDetails!;
   // Preserve current run speed on plan until user accepts the coach recommendation.
@@ -179,17 +190,20 @@ _persistTempoTelemetryAndPlan(
           weakStartMeasureIndex: coachResult.targetSection.startMeasureIndex,
           weakEndMeasureIndex: coachResult.targetSection.endMeasureIndex,
           weakSectionKey: coachResult.targetSection.sectionKey,
-          tempoSpeedPercent: speedPercent,
+          tempoSpeedPercent: timing.speedPercent,
           tempoTolerance: currentState.tempoTolerance,
-          updatedAtMs: nowMs,
+          updatedAtMs: timing.nowMs,
         )
       : snapshot.plan.copyWith(
           clearWeakSection: details.tempoMastered,
-          tempoSpeedPercent: speedPercent,
+          tempoSpeedPercent: timing.speedPercent,
           tempoTolerance: currentState.tempoTolerance,
-          updatedAtMs: nowMs,
+          updatedAtMs: timing.nowMs,
         );
   final savedPlan = await plansNotifier.savePlan(nextPlan);
+  if (isStale?.call() ?? false) {
+    return null;
+  }
   final updatedMasteryMap = Map<String, SectionMasteryRecord>.of(
     snapshot.masteryByKey,
   )..[coachResult.updatedMastery.key] = coachResult.updatedMastery;
@@ -358,14 +372,17 @@ Future<void> runCompletedTempoLoopFlow(
     return;
   }
   final expectedGeneration = session.sessionGeneration;
+  bool isStale() =>
+      !ref.mounted || session.sessionGeneration != expectedGeneration;
   try {
     final result = await persistCompletedTempoRun(
       ref,
       currentState: current,
       runSummary: runSummary,
       speedPercent: speedPercent,
+      isStale: isStale,
     );
-    if (!ref.mounted || session.sessionGeneration != expectedGeneration) {
+    if (result == null || isStale()) {
       return;
     }
     session.coachPaused = true;

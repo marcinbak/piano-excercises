@@ -122,12 +122,14 @@ final class MetronomeClock {
     final cursorUs = (score.measures.isNotEmpty && startMeasure <= endMeasure)
         ? _appendMeasureBeats(
             score: score,
-            startMeasure: startMeasure,
-            endMeasure: endMeasure,
-            initialTs: countInTs,
-            initialBpm: activeBpm,
-            safeScale: safeScale,
-            initialCursorUs: countInTotalUs,
+            context: (
+              startMeasure: startMeasure,
+              endMeasure: endMeasure,
+              initialTs: countInTs,
+              initialBpm: activeBpm,
+              safeScale: safeScale,
+              initialCursorUs: countInTotalUs,
+            ),
             beats: beats,
           )
         : countInTotalUs;
@@ -163,25 +165,28 @@ final class MetronomeClock {
 
   static int _appendMeasureBeats({
     required Score score,
-    required int startMeasure,
-    required int endMeasure,
-    required TimeSignature initialTs,
-    required int initialBpm,
-    required double safeScale,
-    required int initialCursorUs,
+    required ({
+      int startMeasure,
+      int endMeasure,
+      TimeSignature initialTs,
+      int initialBpm,
+      double safeScale,
+      int initialCursorUs,
+    })
+    context,
     required List<MetronomeBeatEvent> beats,
   }) {
-    var activeTs = initialTs;
-    var activeBpm = initialBpm;
-    var cursorUs = initialCursorUs;
-    for (var m = startMeasure; m <= endMeasure; m += 1) {
+    var activeTs = context.initialTs;
+    var activeBpm = context.initialBpm;
+    var cursorUs = context.initialCursorUs;
+    for (var m = context.startMeasure; m <= context.endMeasure; m += 1) {
       if (cursorUs >= maxScheduleDurationUs) {
         break;
       }
       final measure = score.measures[m];
       activeTs = measure.timeSignature ?? activeTs;
       activeBpm = measure.tempoMark?.bpm ?? activeBpm;
-      final scaledBpm = (activeBpm * safeScale).clamp(15.0, 999.0);
+      final scaledBpm = (activeBpm * context.safeScale).clamp(15.0, 999.0);
       final usPerQuarter = 60000000.0 / scaledBpm;
       final beatUs = _beatDurationUs(activeTs.beatType, scaledBpm);
       final rawMeasureUs = _measureDurationUs(measure, usPerQuarter, activeTs);
