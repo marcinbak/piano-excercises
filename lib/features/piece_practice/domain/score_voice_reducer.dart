@@ -277,6 +277,7 @@ abstract final class ScoreVoiceReducer {
       keySignature: sourceMeasure.keySignature,
       timeSignature: sourceMeasure.timeSignature,
       tempoMark: sourceMeasure.tempoMark,
+      endsWithDoubleBarline: sourceMeasure.endsWithDoubleBarline,
     );
   }
 

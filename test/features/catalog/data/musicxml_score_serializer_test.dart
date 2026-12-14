@@ -381,5 +381,55 @@ void main() {
         throwsA(isA<ScoreParseException>()),
       );
     });
+
+    test('round-trips endsWithDoubleBarline via light-light right barline', () {
+      final quarter = DurationValue(base: NoteBaseDuration.quarter);
+      final score = ScoreTimelineReducer.reduce(
+        title: 'Double Barline Round Trip',
+        initialScale: Scale.fromKeySignature(KeySignature.cMajor),
+        initialTimeSignature: TimeSignature.common,
+        measures: <MeasureTimelineInput>[
+          MeasureTimelineInput(
+            measureNumber: 1,
+            endsWithDoubleBarline: true,
+            notes: <NoteTimelineInput>[
+              NoteTimelineInput(
+                clef: Clef.treble,
+                diatonicNote: DiatonicNote.c,
+                octave: 4,
+                explicitAlter: 0,
+                beatOffset: const RationalBeats.zero(),
+                duration: quarter,
+              ),
+            ],
+          ),
+          MeasureTimelineInput(
+            measureNumber: 2,
+            endsWithDoubleBarline: false,
+            notes: <NoteTimelineInput>[
+              NoteTimelineInput(
+                clef: Clef.treble,
+                diatonicNote: DiatonicNote.d,
+                octave: 4,
+                explicitAlter: 0,
+                beatOffset: const RationalBeats.zero(),
+                duration: quarter,
+              ),
+            ],
+          ),
+        ],
+      );
+
+      final bytes = serializer.serialize(score);
+      final xmlText = utf8.decode(bytes);
+      expect(xmlText, contains('<barline location="right">'));
+      expect(xmlText, contains('<bar-style>light-light</bar-style>'));
+
+      final roundTripped = parser
+          .parseBytes(bytes, fileName: 'double_barline.musicxml')
+          .score;
+      expect(roundTripped.measures[0].endsWithDoubleBarline, isTrue);
+      expect(roundTripped.measures[1].endsWithDoubleBarline, isFalse);
+    });
   });
 }

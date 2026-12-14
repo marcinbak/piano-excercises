@@ -2,6 +2,7 @@ export 'domain/hand_mode.dart' show HandMode;
 export 'domain/measure_loop_range.dart' show MeasureLoopRange;
 export 'domain/polyphonic_evaluator.dart'
     show ChordEvaluationResult, ChordEvaluationStatus, PolyphonicEvaluator;
+export 'domain/practice_evaluation_event.dart' show PracticeEvaluationEvent;
 export 'domain/score_practice_navigator.dart' show ScorePracticeNavigator;
 export 'domain/score_simplification.dart'
     show KeySimplificationMode, ScoreSimplificationOptions, VoiceReductionMode;
@@ -13,12 +14,14 @@ export 'state/piece_practice_controller.dart'
         PiecePracticeController,
         PracticeHandModeNotifier,
         PracticePausedNotifier,
+        PracticePlaybackPausedNotifier,
         PracticeRoutePausedNotifier,
         piecePracticeControllerProvider,
         practiceChordWindowProvider,
         practiceClockMsProvider,
         practiceHandModeProvider,
         practicePausedProvider,
+        practicePlaybackPausedProvider,
         practiceRoutePausedProvider,
         practiceSuccessHoldDurationProvider;
 export 'state/piece_score_providers.dart'
@@ -33,9 +36,17 @@ export 'ui/measure_loop_sheet.dart'
         MeasureLoopClear,
         MeasureLoopSheet,
         MeasureLoopSheetResult;
+export 'ui/piece_practice_body.dart'
+    show
+        PiecePracticeBody,
+        PiecePracticeBodyConfig,
+        buildPieceScoreCursorBarData;
 export 'ui/piece_practice_status_banner.dart' show PiecePracticeStatusBanner;
 export 'ui/piece_score_fullscreen_view.dart'
-    show PieceScoreFullscreenView, defaultFullscreenQuarterTurns;
+    show
+        PieceScoreFullscreenView,
+        defaultFullscreenQuarterTurns,
+        setFullscreenSystemUiMode;
 export 'ui/piece_score_header_bar.dart'
     show
         PieceScoreCursorBarData,
@@ -43,6 +54,7 @@ export 'ui/piece_score_header_bar.dart'
         PieceScoreHeaderBar,
         PieceScoreLoopControls,
         PieceScoreStepControls,
+        PieceScoreTransportDock,
         PieceScoreVariantControl;
 export 'ui/piece_score_screen.dart' show PieceScoreScreen;
 export 'ui/piece_score_viewport.dart' show PieceScoreViewport;

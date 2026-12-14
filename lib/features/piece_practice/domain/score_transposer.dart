@@ -113,6 +113,7 @@ abstract final class ScoreTransposer {
       keySignature: transposedKeySignature,
       timeSignature: measure.timeSignature,
       tempoMark: measure.tempoMark,
+      endsWithDoubleBarline: measure.endsWithDoubleBarline,
     );
   }
 

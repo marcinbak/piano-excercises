@@ -6,6 +6,7 @@ import 'package:piano_exercises/app/app_navigation_shell.dart';
 import 'package:piano_exercises/app/theme/app_theme.dart';
 import 'package:piano_exercises/features/catalog/catalog.dart';
 import 'package:piano_exercises/features/midi/midi.dart';
+import 'package:piano_exercises/features/piece_learning/piece_learning.dart';
 import 'package:piano_exercises/features/progression/progression.dart';
 import 'package:piano_exercises/features/score_playback/score_playback.dart';
 
@@ -13,6 +14,7 @@ import 'package:piano_exercises/features/score_playback/score_playback.dart';
 Future<PianoExercisesRoot> bootstrapPianoExercisesRoot({
   Future<ProgressionRepository> Function()? createProgressionRepository,
   Future<CatalogRepository> Function()? createCatalogRepository,
+  Future<LearningRepository> Function()? createLearningRepository,
   Future<ScoreFileStore> Function()? createScoreFileStore,
   ScoreImportSource? scoreImportSource,
   Widget? home,
@@ -45,6 +47,14 @@ Future<PianoExercisesRoot> bootstrapPianoExercisesRoot({
     scoreFileStore = InMemoryScoreFileStore();
   }
 
+  LearningRepository learningRepository;
+  try {
+    learningRepository =
+        await (createLearningRepository ?? SqliteLearningRepository.open)();
+  } catch (_) {
+    learningRepository = InMemoryLearningRepository();
+  }
+
   if (catalogOpenedCleanly && scoreStoreOpenedCleanly) {
     try {
       final activePaths = await catalogRepository.listStoredRelativePaths();
@@ -57,6 +67,7 @@ Future<PianoExercisesRoot> bootstrapPianoExercisesRoot({
   return PianoExercisesRoot(
     progressionRepository: progressionRepository,
     catalogRepository: catalogRepository,
+    learningRepository: learningRepository,
     scoreFileStore: scoreFileStore,
     scoreImportSource: scoreImportSource,
     home: home,
@@ -69,6 +80,7 @@ class PianoExercisesRoot extends StatelessWidget {
     super.key,
     this.progressionRepository,
     this.catalogRepository,
+    this.learningRepository,
     this.scoreFileStore,
     this.scoreImportSource,
     this.home,
@@ -76,6 +88,7 @@ class PianoExercisesRoot extends StatelessWidget {
 
   final ProgressionRepository? progressionRepository;
   final CatalogRepository? catalogRepository;
+  final LearningRepository? learningRepository;
   final ScoreFileStore? scoreFileStore;
   final ScoreImportSource? scoreImportSource;
   final Widget? home;
@@ -124,6 +137,13 @@ class PianoExercisesRoot extends StatelessWidget {
               unawaited(catalogRepository!.close());
             });
             return catalogRepository!;
+          }),
+        if (learningRepository != null)
+          learningRepositoryProvider.overrideWith((ref) {
+            ref.onDispose(() {
+              unawaited(learningRepository!.close());
+            });
+            return learningRepository!;
           }),
         if (scoreFileStore != null)
           scoreFileStoreProvider.overrideWithValue(scoreFileStore!),

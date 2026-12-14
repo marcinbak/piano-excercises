@@ -459,4 +459,79 @@ void main() {
       expect(parentSub.read().activeSliceOrdinal, 1);
     },
   );
+
+  testWidgets(
+    'emits PracticeEvaluationEvent stream across wrong/partial/match and closes on dispose',
+    (tester) async {
+      final repo = _FakeMidiRepository();
+      final score = _buildTestScore();
+      final key = PracticeSessionKey(variantId: 'v1', score: score);
+      var clockMs = 100;
+      final container = ProviderContainer(
+        overrides: [
+          midiRepositoryProvider.overrideWithValue(repo),
+          practiceClockMsProvider.overrideWithValue(() => clockMs),
+          practiceChordWindowProvider.overrideWithValue(
+            const Duration(milliseconds: 20),
+          ),
+          practiceSuccessHoldDurationProvider.overrideWithValue(Duration.zero),
+        ],
+      );
+
+      final sub = container.listen(
+        piecePracticeControllerProvider(key),
+        (_, _) {},
+      );
+      final ctrl = container.read(
+        piecePracticeControllerProvider(key).notifier,
+      );
+      ctrl.setLoopRange(
+        const MeasureLoopRange(startMeasureIndex: 0, endMeasureIndex: 0),
+      );
+      final events = <PracticeEvaluationEvent>[];
+      var streamDone = false;
+      final evalSub = ctrl.evaluationEvents.listen(
+        events.add,
+        onDone: () => streamDone = true,
+      );
+      addTearDown(() async {
+        await evalSub.cancel();
+        sub.close();
+        container.dispose();
+        await repo.dispose();
+      });
+
+      // Wrong pitch on slice 1.
+      clockMs = 250;
+      repo.noteEventsController.add(_noteOn(61));
+      await tester.pump(const Duration(milliseconds: 25));
+      repo.noteEventsController.add(_noteOff(61));
+      await tester.pump();
+      expect(events, hasLength(1));
+      expect(events.single.status, ChordEvaluationStatus.wrongNotes);
+      expect(events.single.measureIndex, 0);
+      expect(events.single.completesScope, isFalse);
+
+      // Partial chord on slice 1.
+      clockMs = 400;
+      repo.noteEventsController.add(_noteOn(60));
+      await tester.pump(const Duration(milliseconds: 25));
+      expect(events, hasLength(2));
+      expect(events[1].status, ChordEvaluationStatus.partialChord);
+
+      // Complete chord on slice 1 completes loop scope.
+      clockMs = 500;
+      repo.noteEventsController.add(_noteOn(64));
+      repo.noteEventsController.add(_noteOn(48));
+      await tester.pump(const Duration(milliseconds: 25));
+      expect(events, hasLength(3));
+      expect(events[2].status, ChordEvaluationStatus.completeMatch);
+      expect(events[2].completesScope, isTrue);
+
+      sub.close();
+      container.dispose();
+      await tester.pump();
+      expect(streamDone, isTrue);
+    },
+  );
 }
